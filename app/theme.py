@@ -1,4 +1,4 @@
-"""'Liquid Aero' skin: liquid-glass cards and capsules over a soft Frutiger Aero backdrop.
+"""'Liquid Aero' skin: mint liquid-glass cards over a Vista-style aurora sky (Frutiger Aero).
 
 Everything is drawn with plain Tk and numpy: the blurred wallpaper, frosted cards, capsule
 buttons, toggle switches and sliders are generated at start-up, so no image files are needed.
@@ -17,21 +17,21 @@ from tkinter import ttk
 import numpy as np
 
 # ------------------------------------------------------------------ palette
-BG = "#dcefff"          # flat colour behind glass where there is no wallpaper (wizard)
-PANEL = "#f9fcff"       # frosted card surface
-EDGE = "#c9dced"
-FIELD = "#ffffff"
-TEXT = "#10263d"
-DIM = "#5d7690"
-ACCENT = "#0a84ff"
+BG = "#cfe8ef"          # flat colour behind glass where there is no wallpaper (wizard)
+PANEL = "#e9f6f4"       # frosted card surface
+EDGE = "#b6d8d3"
+FIELD = "#fbfefd"
+TEXT = "#123139"
+DIM = "#557479"
+ACCENT = "#1592d6"
 GOOD = "#1f9d48"
 BAD = "#d93636"
 WARN = "#b56f00"
-INFO = "#0a74e0"
-LCD_BG = "#eef6fd"      # inset status boxes inside cards
+INFO = "#0f7cc4"
+LCD_BG = "#d8eeea"      # inset status boxes inside cards
 STATE_COLORS = {"green": "#2fbf5b", "orange": "#ff9f0a", "red": "#ff3b30", "blue": "#0a84ff",
                 "gray": "#8e9bab", "yellow": "#e6b800"}
-SHADOW = "#6f9cc6"
+SHADOW = "#3f7fae"
 
 if sys.platform == "win32":
     UI, LOGO, SEMI, MONO = "Segoe UI", "Segoe UI Light", "Segoe UI Semibold", "Consolas"
@@ -207,11 +207,13 @@ def _chevron(w: int, h: int, color: str, under: str, up: bool = False) -> tk.Pho
 class Backdrop:
     """One soft Aero wallpaper for the whole window, shown through every glass canvas."""
 
-    BLOBS = [  # (x, y) as fractions of the window, radius as a fraction of its larger side, colour
-        (0.05, 0.02, 0.42, "#1f8ff0"), (0.80, 0.00, 0.36, "#45c9f2"), (1.00, 0.42, 0.34, "#8f86ff"),
-        (0.00, 0.55, 0.36, "#4fd18a"), (0.50, 0.50, 0.30, "#5fb6ff"), (0.30, 1.00, 0.40, "#2fa8ea"),
-        (0.95, 0.95, 0.36, "#6fe3b0"), (0.70, 0.78, 0.24, "#a3a0ff"),
+    # Vista-style aurora: luminous ribbons over a deep-to-pale sky, a few soft clouds up top and
+    # a green "meadow" glow along the bottom (Frutiger Aero).
+    RIBBONS = [  # (centre y as a fraction, amplitude, waves across the window, phase, width px, strength)
+        (0.40, 0.16, 0.9, 0.6, 46, 0.55), (0.52, 0.12, 1.2, 2.4, 22, 0.75), (0.63, 0.18, 0.7, 4.0, 60, 0.4),
+        (0.30, 0.08, 1.6, 1.2, 12, 0.6),
     ]
+    CLOUDS = [(0.62, 0.14), (0.82, 0.12), (0.97, 0.16)]   # beside the tab pills, clear of the logo
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -226,15 +228,30 @@ class Backdrop:
     def _render(self, w: int, h: int) -> None:
         w, h = int(w), int(h)
         ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
-        img = np.empty((h, w, 3), np.float32)
-        img[:] = np.array(_rgb("#a9d6ff"), np.float32)
-        top = np.clip(1 - ys / h, 0, 1)[..., None] * 0.3
-        img = img * (1 - top) + np.array(_rgb("#7cc2ff"), np.float32) * top
-        scale = float(max(w, h))
-        for fx, fy, fr, col in self.BLOBS:
-            d2 = ((xs - fx * w) ** 2 + (ys - fy * h) ** 2) / (fr * scale) ** 2
-            a = (np.exp(-d2 * 2.4) * 0.9)[..., None]
-            img = img * (1 - a) + np.array(_rgb(col), np.float32) * a
+        t = ys / max(1, h - 1)
+        sky = np.stack([np.interp(t, [0, 0.45, 1], [c0, c1, c2]) for c0, c1, c2 in
+                        zip(_rgb("#1c6fd1"), _rgb("#3aa2e8"), _rgb("#9fdcf3"))], axis=-1).astype(np.float32)
+        img = sky
+        white = np.array((255, 255, 255), np.float32)
+        rng = np.random.default_rng(3)
+        for fx, fy in self.CLOUDS:            # soft cumulus: clusters of blurred puffs
+            for _ in range(7):
+                cx = (fx + rng.uniform(-0.06, 0.06)) * w
+                cy = (fy + rng.uniform(-0.02, 0.05)) * h
+                rad = rng.uniform(0.035, 0.07) * max(w, h)
+                a = (np.exp(-(((xs - cx) / (rad * 1.6)) ** 2 + ((ys - cy) / rad) ** 2)) * 0.55)[..., None]
+                img = img * (1 - a) + white * a
+        for cy, amp, waves, phase, width, strength in self.RIBBONS:
+            centre = (cy + amp * np.sin(xs / w * waves * 2 * np.pi + phase)) * h
+            d = np.abs(ys - centre)
+            glow = np.exp(-(d / (width * 2.2)) ** 2) * 0.35 + np.exp(-(d / max(2.0, width * 0.18)) ** 2) * 0.6
+            fade = np.clip(np.sin(xs / w * np.pi) * 1.3, 0, 1)
+            a = (glow * fade * strength)[..., None]
+            img = img * (1 - a) + np.array(_rgb("#dff8ff"), np.float32) * a
+        meadow = np.clip((t - 0.78) / 0.22, 0, 1) ** 1.4
+        hill = 0.5 + 0.5 * np.sin(xs / w * 2.3 * np.pi + 0.7)
+        a = (meadow * (0.55 + 0.25 * hill))[..., None]
+        img = img * (1 - a) + np.array(_rgb("#5fcf6a"), np.float32) * a
         self.array = img
         self.photo.configure(width=w, height=h)
         self.photo.put(_ppm(img))
@@ -388,14 +405,14 @@ def apply(root: tk.Misc) -> ttk.Style:
     style.theme_create("liquid-aero", parent="clam")
     style.theme_use("liquid-aero")
 
-    glass = [(0, "#ffffff"), (0.5, "#f7fbfe"), (1, "#e9f2f9")]
+    glass = [(0, "#f4fcfa"), (0.5, "#d9f0eb"), (1, "#c3e6df")]
     btn = {
-        "normal": capsule(px(44), px(28), glass, "#c4d7e8", PANEL, shadow=0.45),
-        "active": capsule(px(44), px(28), [(0, "#ffffff"), (0.5, "#eef7ff"), (1, "#dcedfb")], "#78b9f0", PANEL,
-                          shadow=0.5),
-        "pressed": capsule(px(44), px(28), [(0, "#dcebf7"), (1, "#e9f3fb")], "#5aa5e6", PANEL, shadow=0.2,
+        "normal": capsule(px(44), px(28), glass, "#7fbdb3", PANEL, shadow=0.45, highlight=0.55),
+        "active": capsule(px(44), px(28), [(0, "#f2fbff"), (0.5, "#cdebf8"), (1, "#a9dcf2")], "#4aa6d6", PANEL,
+                          shadow=0.5, highlight=0.55),
+        "pressed": capsule(px(44), px(28), [(0, "#b5dcd5"), (1, "#d2ece7")], "#5f9f96", PANEL, shadow=0.2,
                            highlight=0.15),
-        "disabled": capsule(px(44), px(28), [(0, "#f3f6f9"), (1, "#edf1f5")], "#dbe3ea", PANEL, highlight=0.1),
+        "disabled": capsule(px(44), px(28), [(0, "#e6f0ee"), (1, "#dde9e6")], "#c5d8d4", PANEL, highlight=0.1),
     }
     play = {
         "normal": capsule(px(48), px(36), [(0, "#5ad77c"), (0.5, "#34c759"), (1, "#2bb04e")], "#1f9a43", PANEL,
@@ -416,24 +433,24 @@ def apply(root: tk.Misc) -> ttk.Style:
         "disabled": play["disabled"],
     }
     white = [(0, "#ffffff"), (1, "#ffffff")]
-    field_img = capsule(px(30), px(28), white, "#c9d9e6", PANEL, radius=px(9), highlight=0.0)
-    field_focus = capsule(px(30), px(28), white, "#3d9cf5", PANEL, radius=px(9), highlight=0.0)
+    field_img = capsule(px(30), px(28), white, "#a9cfc9", PANEL, radius=px(9), highlight=0.0)
+    field_focus = capsule(px(30), px(28), white, "#2ea3dc", PANEL, radius=px(9), highlight=0.0)
     field_off = capsule(px(30), px(28), [(0, "#f3f6f9"), (1, "#f3f6f9")], "#dbe3ea", PANEL, radius=px(9),
                         highlight=0.0)
-    trough = capsule(px(20), px(6), [(0, "#cdd9e4"), (1, "#dbe4ec")], "#c3d1dd", PANEL, highlight=0.0)
-    knob = _circle_img(px(22), [(0, "#ffffff"), (1, "#eef2f6")], "#b9c9d7", PANEL, shadow=0.55)
-    knob_hot = _circle_img(px(22), [(0, "#ffffff"), (1, "#e8f2fc")], "#5aa5e6", PANEL, shadow=0.6)
-    bar_trough = capsule(px(20), px(10), [(0, "#d6e1ea"), (1, "#e3eaf1")], "#cbd8e3", PANEL, highlight=0.0)
+    trough = capsule(px(20), px(6), [(0, "#b7d6d1"), (1, "#cfe6e2")], "#a9cbc5", PANEL, highlight=0.0)
+    knob = _circle_img(px(22), [(0, "#e9f8ff"), (0.5, "#5cc2f2"), (1, "#1a86c9")], "#0f5f93", PANEL, shadow=0.55)
+    knob_hot = _circle_img(px(22), [(0, "#f5fcff"), (0.5, "#7fd2f7"), (1, "#2696d6")], "#0f5f93", PANEL, shadow=0.6)
+    bar_trough = capsule(px(20), px(10), [(0, "#c3dfda"), (1, "#d6ebe7")], "#afd0ca", PANEL, highlight=0.0)
     bar = capsule(px(20), px(10), [(0, "#4fb4ff"), (1, "#0a84ff")], "#0a6fd6", "#dde7ef", highlight=0.35)
-    vthumb = capsule(px(8), px(30), [(0, "#c3d0dc"), (1, "#c3d0dc")], "#b3c3d1", PANEL, radius=px(3.5),
+    vthumb = capsule(px(8), px(30), [(0, "#a9cdc7"), (1, "#a9cdc7")], "#98c0b9", PANEL, radius=px(3.5),
                      highlight=0.0)
-    vthumb_hot = capsule(px(8), px(30), [(0, "#9fb3c5"), (1, "#9fb3c5")], "#8ea4b8", PANEL, radius=px(3.5),
+    vthumb_hot = capsule(px(8), px(30), [(0, "#7fb2aa"), (1, "#7fb2aa")], "#6fa49c", PANEL, radius=px(3.5),
                          highlight=0.0)
     vtrough = capsule(px(8), px(30), [(0, PANEL), (1, PANEL)], PANEL, PANEL, radius=px(3.5), highlight=0.0)
     sw = {(on, hot): _switch(px(34), px(20), on, hot, PANEL) for on in (False, True) for hot in (False, True)}
-    rad_off = _circle_img(px(17), [(0, "#ffffff"), (1, "#f1f5f9")], "#a9bccc", PANEL)
+    rad_off = _circle_img(px(17), [(0, "#ffffff"), (1, "#e6f3f0")], "#8fbab3", PANEL)
     rad_hot = _circle_img(px(17), [(0, "#ffffff"), (1, "#eaf4fe")], ACCENT, PANEL)
-    rad_on = _circle_img(px(17), [(0, "#3d9cff"), (1, "#0a7aef")], "#0a6fd6", PANEL, dot="#ffffff", dot_r=px(3))
+    rad_on = _circle_img(px(17), [(0, "#6fd0ff"), (1, "#1584cf")], "#0f5f93", PANEL, dot="#ffffff", dot_r=px(3))
     chev = _chevron(px(18), px(16), ACCENT, FIELD)
     chev_up = _chevron(px(14), px(10), ACCENT, FIELD, up=True)
     chev_dn = _chevron(px(14), px(10), ACCENT, FIELD)
@@ -498,7 +515,7 @@ def apply(root: tk.Misc) -> ttk.Style:
     style.configure("TLabelframe", background=PANEL, borderwidth=0, relief="flat", bordercolor=PANEL,
                     lightcolor=PANEL, darkcolor=PANEL)
     style.configure("TLabelframe.Label", background=PANEL, foreground=TEXT, font=(SEMI, 10))
-    style.configure("TButton", foreground="#0a3d6e", padding=(px(14), px(4)), font=(UI, 9), anchor="center")
+    style.configure("TButton", foreground="#0f3f47", padding=(px(14), px(4)), font=(UI, 9), anchor="center")
     style.map("TButton", foreground=[("disabled", "#a3b1be")])
     style.configure("Play.TButton", foreground="#ffffff", padding=(px(20), px(7)), font=(SEMI, 11))
     style.map("Play.TButton", foreground=[("disabled", "#8fa597")])
@@ -518,7 +535,7 @@ def apply(root: tk.Misc) -> ttk.Style:
     style.configure("Horizontal.TScale", background=PANEL)
     style.configure("Horizontal.TProgressbar", thickness=px(10))
     style.configure("TSeparator", background=EDGE)
-    style.configure("WizHeader.TLabel", background=BG, foreground="#0b2a4a", font=(LOGO, 19))
+    style.configure("WizHeader.TLabel", background=BG, foreground="#0e3b4a", font=(LOGO, 19))
     style.configure("WizStep.TLabel", background=BG, foreground=ACCENT, font=(SEMI, 9))
     style.configure("Dim.TLabel", foreground=DIM)
 
@@ -578,11 +595,67 @@ def style_playlist(text: tk.Text) -> None:
     text.tag_configure("error", foreground=BAD)
 
 
+# ------------------------------------------------------------ canvas glass helpers
+def _gloss_round(canvas: tk.Canvas, x0, y0, x1, y1, r, top: str, bottom: str, rim: str, tags=(),
+                 sheen: float = 0.55) -> None:
+    """Glossy rounded shape on a canvas: vertical gradient lines, bright upper sheen, rim."""
+    h = int(y1 - y0)
+    for i in range(h):
+        y = y0 + i + 0.5
+        dy = max(0.0, max(y0 + r - y, y - (y1 - r)))
+        dx = r - math.sqrt(max(0.0, r * r - dy * dy)) if dy > 0 else 0.0
+        t = i / max(1, h - 1)
+        col = _mix(_rgb(top), _rgb(bottom), t)
+        if t < 0.48:
+            col = _mix(col, (255, 255, 255), sheen * (1 - t / 0.48) ** 1.2 * 0.8 + 0.12 * sheen)
+        canvas.create_line(x0 + dx, y, x1 - dx, y, fill=_hex(*col), tags=tags)
+    canvas.create_polygon(_round_points(x0, y0, x1, y1, r), smooth=True, fill="", outline=rim, width=1.2, tags=tags)
+
+
+def _gloss_circle(canvas: tk.Canvas, cx, cy, r, top: str, bottom: str, rim: str, tags=()) -> None:
+    for i in range(int(2 * r)):
+        y = cy - r + i + 0.5
+        dx = math.sqrt(max(0.0, r * r - (y - cy) ** 2))
+        t = i / max(1, 2 * r - 1)
+        col = _mix(_rgb(top), _rgb(bottom), t)
+        if t < 0.5:
+            col = _mix(col, (255, 255, 255), 0.55 * (1 - t / 0.5) ** 1.3)
+        canvas.create_line(cx - dx, y, cx + dx, y, fill=_hex(*col), tags=tags)
+    canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline=rim, width=1.3, tags=tags)
+    canvas.create_oval(cx - r * 0.62, cy - r * 0.88, cx + r * 0.62, cy - r * 0.12, outline="", fill="",
+                       tags=tags)
+
+
+def leaf(canvas: tk.Canvas, bx, by, length, angle_deg, tags=(), flip=False) -> None:
+    """A glossy Aero leaf: two-tone halves, a light sheen and a vein."""
+    a = math.radians(angle_deg)
+    ux, uy = math.cos(a), math.sin(a)
+    nx, ny = -uy, ux
+    width = length * 0.36
+
+    def pt(t, side):
+        w = width * math.sin(math.pi * t) ** 0.85 * side
+        cx, cy = bx + ux * length * t, by + uy * length * t
+        return cx + nx * w, cy + ny * w
+
+    ts = [i / 14 for i in range(15)]
+    left = [c for t in ts for c in pt(t, 1)]
+    right = [c for t in ts for c in pt(t, -1)]
+    spine = [c for t in ts for c in pt(t, 0)]
+    dark, light = ("#2f9a3a", "#7fdc5a") if not flip else ("#7fdc5a", "#2f9a3a")
+    canvas.create_polygon(left + spine[::-1], smooth=True, fill=dark, outline="", tags=tags)
+    canvas.create_polygon(right + spine[::-1], smooth=True, fill=light, outline="", tags=tags)
+    sheen = [c for t in ts[2:12] for c in pt(t, -0.55)] + [c for t in ts[2:12][::-1] for c in pt(t, -0.15)]
+    canvas.create_polygon(sheen, smooth=True, fill="#c9f7a8", outline="", tags=tags)
+    canvas.create_line(*spine, fill="#e6ffd0", width=1.2, smooth=True, tags=tags)
+    canvas.create_polygon(left + right[::-1], smooth=True, fill="", outline="#1f6e2a", width=1, tags=tags)
+
+
 # ------------------------------------------------------------ glass tab bar
 class GlassTabs(tk.Canvas):
-    """Privacy notice capsule plus a segmented glass control that drives a tab-less ttk.Notebook."""
+    """Privacy notice capsule plus separate glossy pill tabs that drive a tab-less ttk.Notebook."""
 
-    HEIGHT = 80
+    HEIGHT = 78
 
     def __init__(self, parent: tk.Misc, notebook: ttk.Notebook, labels: list[str], notice: str) -> None:
         super().__init__(parent, height=self.HEIGHT, highlightthickness=0, bd=0, bg=BG)
@@ -592,10 +665,7 @@ class GlassTabs(tk.Canvas):
         self._font = tkfont.Font(family=SEMI, size=9)
         self._nfont = tkfont.Font(family=UI, size=9)
         self._sel = 0
-        self._pos = 0.0
-        self._segs: list[tuple[float, float]] = []
-        self._texts: list[int] = []
-        self._anim = None
+        self._pills: list[tuple[float, float, float, float]] = []
         if _BACKDROP is not None:
             _BACKDROP.attach(self)
         for seq in ("<Configure>", "<Map>", "<<BackdropChanged>>"):
@@ -616,84 +686,49 @@ class GlassTabs(tk.Canvas):
             return
         if idx != self._sel:
             self._sel = idx
-            self._animate()
+            self._draw_pills()
 
     def _draw(self) -> None:
         self.delete("glass")
         w = max(self.winfo_width(), 400)
         tw = self._nfont.measure(self.notice)
-        nx0, ny0, nx1, ny1 = 12, 6, min(w - 12, 12 + tw + 46), 33
+        nx0, ny0, nx1, ny1 = 12, 6, min(w - 12, 12 + tw + 46), 32
         tint = self._tint(nx0, ny0, nx1, ny1)
         self.create_polygon(_round_points(nx0, ny0 + 2, nx1, ny1 + 2, 13), smooth=True,
-                            fill=_hex(*_mix(tint, (40, 80, 120), 0.2)), outline="", tags=("glass",))
+                            fill=_hex(*_mix(tint, (10, 40, 70), 0.25)), outline="", tags=("glass",))
         self.create_polygon(_round_points(nx0, ny0, nx1, ny1, 13), smooth=True,
-                            fill=_hex(*_mix(tint, (255, 249, 230), 0.84)), outline="#ffffff", width=1.5,
+                            fill=_hex(*_mix(tint, (255, 249, 228), 0.86)), outline="#ffffff", width=1.5,
                             tags=("glass",))
         cy = (ny0 + ny1) / 2
-        self.create_oval(nx0 + 14, cy - 4, nx0 + 22, cy + 4, fill="#ff9f0a", outline="", tags=("glass",))
+        self.create_oval(nx0 + 14, cy - 4, nx0 + 22, cy + 4, fill="#ff9f0a", outline="#c46f00", tags=("glass",))
         self.create_text(nx0 + 31, cy, anchor="w", text=self.notice, fill="#5a4100", font=self._nfont,
                          tags=("glass",))
-        widths = [self._font.measure(t) + 36 for t in self.labels]
-        total = sum(widths) + 8
-        x0, y0, y1 = 12, 42, 74
-        tint = self._tint(x0, y0, x0 + total, y1)
-        self.create_polygon(_round_points(x0, y0 + 2, x0 + total, y1 + 2, 16), smooth=True,
-                            fill=_hex(*_mix(tint, (40, 80, 120), 0.22)), outline="", tags=("glass",))
-        self.create_polygon(_round_points(x0, y0, x0 + total, y1, 16), smooth=True,
-                            fill=_hex(*_mix(tint, (255, 255, 255), 0.55)), outline="#ffffff", width=1.5,
-                            tags=("glass",))
-        self._segs = []
-        x = x0 + 4
-        for wd in widths:
-            self._segs.append((x, x + wd))
-            x += wd
-        self._y = (y0 + 4, y1 - 4)
-        self._pill_shadow = self.create_polygon(0, 0, 1, 1, 0, 1, smooth=True,
-                                                fill=_hex(*_mix(tint, (40, 80, 120), 0.3)), outline="",
-                                                tags=("glass",))
-        self._pill = self.create_polygon(0, 0, 1, 1, 0, 1, smooth=True, fill="#ffffff", outline="#ffffff",
-                                         tags=("glass",))
-        self._texts = []
-        for i, ((a, b), label) in enumerate(zip(self._segs, self.labels)):
-            self._texts.append(self.create_text((a + b) / 2, (y0 + y1) / 2, text=label, font=self._font,
-                                                tags=("glass", f"seg{i}")))
-            self.create_rectangle(a, y0, b, y1, outline="", fill="", tags=("glass", f"seg{i}"))
-            self.tag_bind(f"seg{i}", "<Button-1>", lambda _e, i=i: self._click(i))
-            self.tag_bind(f"seg{i}", "<Enter>", lambda _e: self.configure(cursor="hand2"))
-            self.tag_bind(f"seg{i}", "<Leave>", lambda _e: self.configure(cursor=""))
-        self._pos = self._segs[self._sel][0]
-        self._place_pill(self._pos)
+        self._pills = []
+        x = 12
+        for label in self.labels:
+            wd = self._font.measure(label) + 32
+            self._pills.append((x, 42, x + wd, 70))
+            x += wd + 8
+        self._draw_pills()
         self.tag_lower("backdrop")
 
-    def _place_pill(self, x: float) -> None:
-        if not self._segs:
-            return
-        a, b = self._segs[self._sel]
-        wd = b - a
-        y0, y1 = self._y
-        self.coords(self._pill_shadow, *_round_points(x + 1, y0 + 2, x + wd - 1, y1 + 2, 12))
-        self.coords(self._pill, *_round_points(x, y0, x + wd, y1, 12))
-        for i, t in enumerate(self._texts):
-            self.itemconfigure(t, fill=TEXT if i == self._sel else "#33516c")
-
-    def _animate(self) -> None:
-        if not self._segs:
-            return
-        target = self._segs[self._sel][0]
-        if self._anim is not None:
-            self.after_cancel(self._anim)
-
-        def step():
-            self._anim = None
-            cur = self._pos + (target - self._pos) * 0.35
-            if abs(target - cur) < 0.8:
-                cur = target
-            self._pos = cur
-            self._place_pill(cur)
-            if cur != target:
-                self._anim = self.after(16, step)
-
-        step()
+    def _draw_pills(self) -> None:
+        self.delete("pill")
+        for i, ((x0, y0, x1, y1), label) in enumerate(zip(self._pills, self.labels)):
+            tag = f"pill{i}"
+            sel = i == self._sel
+            self.create_polygon(_round_points(x0 + 1, y0 + 2.5, x1 - 1, y1 + 2.5, 14), smooth=True,
+                                fill="#2f6f93", outline="", tags=("glass", "pill", tag))
+            if sel:
+                _gloss_round(self, x0, y0, x1, y1, 14, "#5fd0c2", "#178f86", "#0d6a63", tags=("glass", "pill", tag))
+            else:
+                _gloss_round(self, x0, y0, x1, y1, 14, "#e9f7f4", "#b5ded7", "#ffffff", tags=("glass", "pill", tag),
+                             sheen=0.6)
+            self.create_text((x0 + x1) / 2, (y0 + y1) / 2 + 0.5, text=label, font=self._font,
+                             fill="#ffffff" if sel else "#174a52", tags=("glass", "pill", tag))
+            self.tag_bind(tag, "<Button-1>", lambda _e, i=i: self._click(i))
+            self.tag_bind(tag, "<Enter>", lambda _e: self.configure(cursor="hand2"))
+            self.tag_bind(tag, "<Leave>", lambda _e: self.configure(cursor=""))
 
     def _click(self, i: int) -> None:
         try:
@@ -702,25 +737,33 @@ class GlassTabs(tk.Canvas):
             pass
 
 
-# ------------------------------------------------------------- header + glass pod
+# ------------------------------------------------------------- header: media-player widget
 class PlayerHeader(tk.Canvas):
-    """Wallpaper strip with drifting glass droplets, the logo, and a frosted status capsule with
-    level meters and a small equalizer. Meters and equalizer only move with real audio levels
-    (and while the phrase plays)."""
+    """Aurora strip with drifting bubbles, leaves and the logo, plus a glossy media-player style
+    widget: round orb buttons (listen / say it now) and a blue LCD with big listening-time digits,
+    a scrolling status line, level meters and an equalizer. Meters and equalizer only move with
+    real audio levels (and while the phrase plays)."""
 
-    HEIGHT = 88
+    HEIGHT = 92
     LOGO_W = 236
-    BARS = 14
-    BUBBLES = 9
+    BARS = 12
+    BUBBLES = 10
+    LCD_TEXT = "#e4f7ff"
+    LCD_DIM = "#9fd3f5"
 
-    def __init__(self, parent: tk.Misc, version: str) -> None:
-        super().__init__(parent, height=self.HEIGHT, highlightthickness=0, bd=0, bg="#7fc4f5")
+    def __init__(self, parent: tk.Misc, version: str, on_listen=None, on_say=None) -> None:
+        super().__init__(parent, height=self.HEIGHT, highlightthickness=0, bd=0, bg="#3aa2e8")
         self.version = version
-        self._status_font = tkfont.Font(family=SEMI, size=11)
-        self._small = tkfont.Font(family=UI, size=8)
+        self.on_listen = on_listen
+        self.on_say = on_say
+        self._status_font = tkfont.Font(family=UI, size=9)
+        self._small = tkfont.Font(family=SEMI, size=7)
+        self._digits = tkfont.Font(family=LOGO, size=21)
         self._status = "Starting..."
         self._state = "gray"
         self._tags = ""
+        self._clock: float | None = None
+        self._listening = False
         self._scroll = 0
         self._levels = {"mic": 0.0, "discord": 0.0}
         self._playing = False
@@ -740,10 +783,15 @@ class PlayerHeader(tk.Canvas):
         self._job = self.after(50, self._animate)
 
     # ---- public
-    def set_status(self, text: str, state: str, tags: str) -> None:
+    def set_status(self, text: str, state: str, tags: str, clock: float | None = None,
+                   listening: bool = False) -> None:
         if text != self._status:
             self._scroll = 0
-        self._status, self._state, self._tags = text, state, tags
+        changed = listening != self._listening
+        self._status, self._state, self._tags, self._clock = text, state, tags, clock
+        self._listening = listening
+        if changed and self._items:
+            self._draw_orb_glyph()
 
     def set_levels(self, mic: float, discord: float, playing: bool) -> None:
         self._levels = {"mic": mic, "discord": discord}
@@ -759,32 +807,15 @@ class PlayerHeader(tk.Canvas):
         super().destroy()
 
     # ---- helpers
-    def _poly(self, x0, y0, x1, y1, r, **kw):
-        return self.create_polygon(_round_points(x0, y0, x1, y1, r), smooth=True, **kw)
-
-    def _frost(self, x0, y0, x1, y1, r) -> None:
-        """Frosted glass: the wallpaper behind, blurred to its row average and washed with white."""
-        bd = _BACKDROP
-        h = int(y1 - y0)
-        for i in range(h):
-            y = y0 + i + 0.5
-            dy = max(0.0, max(y0 + r - y, y - (y1 - r)))
-            dx = r - math.sqrt(max(0.0, r * r - dy * dy)) if dy > 0 else 0.0
-            base = bd.sample(x0, y, x1, y + 1) if bd else _rgb(BG)
-            t = i / max(1, h - 1)
-            wash = min(0.97, 0.74 + (0.17 if t < 0.45 else 0.03) * (1 - t))
-            self.create_line(x0 + dx, y, x1 - dx, y, fill=_hex(*_mix(base, (255, 255, 255), wash)),
-                             tags=("scene",))
-
     @staticmethod
     def _level_color(frac: float) -> str:
         if frac > 0.92:
-            return "#ff9f0a"
-        return _hex(*_ramp([(0, "#30d158"), (0.55, "#36c5e8"), (1, "#0a84ff")], frac))
+            return "#ffb340"
+        return _hex(*_ramp([(0, "#7dff9a"), (0.55, "#7fe9ff"), (1, "#ffffff")], frac))
 
     def _spawn(self, b: dict, anywhere: bool) -> None:
         w = max(self._width, 400)
-        b["r"] = self._rng.uniform(3, 10)
+        b["r"] = self._rng.uniform(3, 11)
         b["x"] = self._rng.uniform(0, w)
         b["y"] = self._rng.uniform(0, self.HEIGHT) if anywhere else self.HEIGHT + b["r"] + self._rng.uniform(0, 30)
         b["v"] = self._rng.uniform(0.2, 0.6)
@@ -794,6 +825,22 @@ class PlayerHeader(tk.Canvas):
         x, y, r = b["x"], b["y"], b["r"]
         self.coords(b["ring"], x - r, y - r, x + r, y + r)
         self.coords(b["shine"], x - r * 0.65, y - r * 0.65, x + r * 0.1, y + r * 0.1)
+        self.coords(b["glint"], x + r * 0.25, y + r * 0.2, x + r * 0.5, y + r * 0.45)
+
+    def _orb_click(self, which: str) -> None:
+        cb = self.on_listen if which == "listen" else self.on_say
+        if cb is not None:
+            cb()
+
+    def _draw_orb_glyph(self) -> None:
+        self.delete("orbglyph")
+        cx, cy, r = self._orb
+        if self._listening:
+            self.create_rectangle(cx - r * 0.3, cy - r * 0.3, cx + r * 0.3, cy + r * 0.3, fill="#ffffff",
+                                  outline="#0b4f86", tags=("scene", "orbglyph", "orb_listen"))
+        else:
+            self.create_polygon(cx - r * 0.24, cy - r * 0.38, cx - r * 0.24, cy + r * 0.38, cx + r * 0.42, cy,
+                                fill="#ffffff", outline="#0b4f86", tags=("scene", "orbglyph", "orb_listen"))
 
     # ---- static scene
     def _on_resize(self, event) -> None:
@@ -808,58 +855,83 @@ class PlayerHeader(tk.Canvas):
         for _ in range(self.BUBBLES):
             b: dict = {}
             self._spawn(b, anywhere=True)
-            b["ring"] = self.create_oval(0, 0, 1, 1, outline="#f6fcff", width=1, tags=("scene",))
+            b["ring"] = self.create_oval(0, 0, 1, 1, outline="#f2fbff", width=1, tags=("scene",))
             b["shine"] = self.create_arc(0, 0, 1, 1, start=100, extent=80, style="arc", outline="#ffffff", width=2,
                                          tags=("scene",))
+            b["glint"] = self.create_oval(0, 0, 1, 1, outline="", fill="#e8f8ff", tags=("scene",))
             self._draw_bubble(b)
             self._bubbles.append(b)
-        sh = "#2a77b8"
+        sh = "#14528a"
         for dx, col in ((1, sh), (0, "#ffffff")):
-            self.create_text(18 + dx, 16 + dx, anchor="w", text="I  S U P P O S E", fill=col, font=(SEMI, 8),
+            self.create_text(18 + dx, 17 + dx, anchor="w", text="I  S U P P O S E", fill=col, font=(SEMI, 8),
                              tags=("scene",))
-            self.create_text(16 + dx, 42 + dx, anchor="w", text="Chapinator", fill=col, font=(LOGO, 25),
+            self.create_text(16 + dx, 44 + dx, anchor="w", text="Chapinator", fill=col, font=(LOGO, 25),
                              tags=("scene",))
-            self.create_text(18 + dx, 66 + dx, anchor="w", text=f"version {self.version}", fill=col, font=(UI, 8),
+            self.create_text(18 + dx, 70 + dx, anchor="w", text=f"version {self.version}", fill=col, font=(UI, 8),
                              tags=("scene",))
-        # frosted status capsule
-        x0, y0, x1, y1 = self.LOGO_W, 9, w - 12, h - 9
-        r = 22
-        self._poly(x0 + 2, y0 + 5, x1 - 2, y1 + 5, r, fill="#76a6d0", outline="", tags=("scene",))
-        self._poly(x0, y0 + 1.5, x1, y1 + 1.5, r, fill="#a3c7e6", outline="", tags=("scene",))
-        self._frost(x0, y0, x1, y1, r)
-        self._poly(x0, y0, x1, y1, r, fill="", outline="#ffffff", width=1.5, tags=("scene",))
-        self.create_line(x0 + r, y0 + 2, x1 - r, y0 + 2, fill="#ffffff", width=2, tags=("scene",))
-        vw = self.BARS * 8 + 4
-        vx0 = x1 - vw - 18
-        self._vis_box = (vx0, y0 + 14, x1 - 18, y1 - 14)
-        self.create_line(vx0 - 12, y0 + 14, vx0 - 12, y1 - 14, fill="#d5e6f4", tags=("scene",))
-        self._text_box = (x0 + 20, vx0 - 22)
+        # widget body: glossy silver-blue capsule
+        x0, y0, x1, y1 = self.LOGO_W, 8, w - 12, h - 9
+        r = 26
+        self.create_polygon(_round_points(x0 + 2, y0 + 5, x1 - 2, y1 + 5, r), smooth=True, fill="#1b5c95",
+                            outline="", tags=("scene",))
+        _gloss_round(self, x0, y0, x1, y1, r, "#f4f9fd", "#bcd3e6", "#ffffff", tags=("scene",), sheen=0.5)
+        self.create_polygon(_round_points(x0 + 1, y0 + 1, x1 - 1, y1 - 1, r - 1), smooth=True, fill="",
+                            outline="#8fb0cc", width=1, tags=("scene",))
+        leaf(self, x0 + 14, y1 + 6, 34, -150, tags=("scene",))           # leaves peeking from the corners
+        leaf(self, x0 + 18, y1 + 7, 24, -112, tags=("scene",), flip=True)
+        leaf(self, x1 - 22, y1 + 6, 30, -28, tags=("scene",), flip=True)
+        # orb buttons
+        ocx, ocy, orr = x0 + 36, (y0 + y1) / 2, 24
+        self._orb = (ocx, ocy, orr)
+        self.create_oval(ocx - orr - 3, ocy - orr - 2, ocx + orr + 3, ocy + orr + 4, fill="#8fb0cc", outline="",
+                         tags=("scene",))
+        _gloss_circle(self, ocx, ocy, orr, "#7fcbff", "#0d5fb0", "#0b4f86", tags=("scene", "orb_listen"))
+        self._draw_orb_glyph()
+        scx, scy, sr = x0 + 80, ocy + 9, 13
+        _gloss_circle(self, scx, scy, sr, "#e6f3fb", "#8fb5d2", "#5f86a8", tags=("scene", "orb_say"))
+        self.create_text(scx, scy, text="\u266a", fill="#0e4f86", font=(SEMI, 10), tags=("scene", "orb_say"))
+        self.create_text(scx, scy - sr - 7, text="SAY IT", fill="#476b8a", font=self._small, tags=("scene",))
+        for tag, which in (("orb_listen", "listen"), ("orb_say", "say")):
+            self.tag_bind(tag, "<Button-1>", lambda _e, wh=which: self._orb_click(wh))
+            self.tag_bind(tag, "<Enter>", lambda _e: self.configure(cursor="hand2"))
+            self.tag_bind(tag, "<Leave>", lambda _e: self.configure(cursor=""))
+        # blue LCD
+        lx0, ly0, lx1, ly1 = x0 + 104, y0 + 9, x1 - 16, y1 - 9
+        self.create_polygon(_round_points(lx0 - 2, ly0 - 2, lx1 + 2, ly1 + 2, 14), smooth=True, fill="#6f93b3",
+                            outline="", tags=("scene",))
+        _gloss_round(self, lx0, ly0, lx1, ly1, 12, "#2a86d8", "#0b3f86", "#0a3266", tags=("scene",), sheen=0.32)
+        eq_w = self.BARS * 7 + 6
+        ex0 = lx1 - eq_w - 10
+        self._vis_box = (ex0, ly0 + 9, lx1 - 10, ly1 - 8)
+        digits_w = self._digits.measure("00:00:00") + 6
+        tx0 = lx0 + 12
         self._items = {
-            "glyph": self.create_oval(x0 + 20, y0 + 13, x0 + 30, y0 + 23, fill=STATE_COLORS["gray"], outline="",
-                                      tags=("scene",)),
-            "status": self.create_text(x0 + 38, y0 + 18, anchor="w", text="", fill=TEXT, font=self._status_font,
-                                       tags=("scene",)),
-            "tags": self.create_text(x0 + 20, y0 + 37, anchor="w", text="", fill=DIM, font=self._small,
+            "tags": self.create_text(tx0, ly0 + 10, anchor="w", text="", fill=self.LCD_DIM, font=self._small,
                                      tags=("scene",)),
+            "clock": self.create_text(tx0, ly0 + 31, anchor="w", text="--:--:--", fill=self.LCD_TEXT,
+                                      font=self._digits, tags=("scene",)),
+            "glyph": self.create_oval(tx0 + digits_w + 4, ly0 + 21, tx0 + digits_w + 12, ly0 + 29,
+                                      fill=STATE_COLORS["gray"], outline="", tags=("scene",)),
+            "status": self.create_text(tx0 + digits_w + 18, ly0 + 25, anchor="w", text="", fill=self.LCD_TEXT,
+                                       font=self._status_font, tags=("scene",)),
         }
-        avail = (vx0 - 22) - (x0 + 20)
-        half = (avail - 18) // 2
+        self._text_box = (tx0 + digits_w + 18, ex0 - 12)
+        mx0, mx1 = tx0 + digits_w + 18, ex0 - 14
         self._meters = {}
-        for i, (key, label) in enumerate((("mic", "Mic"), ("discord", "Discord"))):
-            mx = x0 + 20 + i * (half + 18)
-            y = y1 - 14
-            self.create_text(mx, y, anchor="w", text=label, fill=DIM, font=self._small, tags=("scene",))
-            tx0, tx1 = mx + 50, mx + half - 4
-            self.create_line(tx0, y, tx1, y, width=7, capstyle="round", fill="#dbe8f3", tags=("scene",))
-            fill = self.create_line(tx0, y, tx0 + 0.1, y, width=7, capstyle="round", fill=self._level_color(0),
+        for i, (key, label) in enumerate((("mic", "MIC"), ("discord", "DSC"))):
+            y = ly1 - 17 + i * 10
+            self.create_text(mx0, y, anchor="w", text=label, fill=self.LCD_DIM, font=self._small, tags=("scene",))
+            a, b = mx0 + 28, mx1
+            self.create_line(a, y, b, y, width=4, capstyle="round", fill="#2a5f9a", tags=("scene",))
+            fill = self.create_line(a, y, a + 0.1, y, width=4, capstyle="round", fill=self._level_color(0),
                                     state="hidden", tags=("scene",))
-            self._meters[key] = (fill, tx0, tx1, y)
+            self._meters[key] = (fill, a, b, y)
         bx0, by0, bx1, by1 = self._vis_box
         self._bar_items = []
         for b in range(self.BARS):
-            x = bx0 + 4 + b * 8
-            self._bar_items.append(self.create_line(x, by1, x, by1 - 0.1, width=5, capstyle="round",
-                                                    fill="#d9e8f4", tags=("scene",)))
+            x = bx0 + 4 + b * 7
+            self._bar_items.append(self.create_line(x, by1, x, by1 - 0.1, width=4, capstyle="round",
+                                                    fill="#2a5f9a", tags=("scene",)))
         self.tag_lower("backdrop")
         self._render_text()
 
@@ -882,10 +954,16 @@ class PlayerHeader(tk.Canvas):
     def _render_text(self) -> None:
         if not self._items:
             return
-        x_text, x_end = self._text_box[0] + 18, self._text_box[1]
+        x_text, x_end = self._text_box
         self.itemconfigure(self._items["status"], text=self._fit(self._status, x_end - x_text))
         self.itemconfigure(self._items["glyph"], fill=STATE_COLORS.get(self._state, ACCENT))
         self.itemconfigure(self._items["tags"], text=self._tags)
+        if self._clock is None:
+            clock = "--:--:--"
+        else:
+            s = int(self._clock)
+            clock = f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
+        self.itemconfigure(self._items["clock"], text=clock)
 
     def _animate(self) -> None:
         self._job = None
@@ -911,7 +989,7 @@ class PlayerHeader(tk.Canvas):
             self._draw_bubble(b)
 
     def _animate_levels(self) -> None:
-        for key, (item, tx0, tx1, y) in self._meters.items():
+        for key, (item, a, b, y) in self._meters.items():
             target = self._levels.get(key, 0.0)
             cur = self._meter[key]
             cur += (target - cur) * (0.6 if target > cur else 0.18)
@@ -919,7 +997,7 @@ class PlayerHeader(tk.Canvas):
             if cur < 0.02:
                 self.itemconfigure(item, state="hidden")
             else:
-                self.coords(item, tx0, y, tx0 + (tx1 - tx0) * min(1.0, cur), y)
+                self.coords(item, a, y, a + (b - a) * min(1.0, cur), y)
                 self.itemconfigure(item, state="normal", fill=self._level_color(cur))
         energy = max(self._levels.values()) if self._levels else 0.0
         if self._playing:
@@ -934,4 +1012,4 @@ class PlayerHeader(tk.Canvas):
             self._bars[b] = cur
             x = self.coords(item)[0]
             self.coords(item, x, by1, x, by1 - max(0.1, min(1.0, cur) * span))
-            self.itemconfigure(item, fill=self._level_color(min(cur, 0.9)) if cur > 0.03 else "#d9e8f4")
+            self.itemconfigure(item, fill=self._level_color(min(cur, 0.9)) if cur > 0.03 else "#2a5f9a")

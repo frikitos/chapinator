@@ -1,4 +1,4 @@
-I SUPPOSE CHAPINATOR 1.5.0 - SETUP/BUILD LAUNCHER
+I SUPPOSE CHAPINATOR 1.6.0 - SETUP/BUILD LAUNCHER
 =================================================
 
 EASIEST: if you were given Chapinator-Setup.exe (or it is on the GitHub

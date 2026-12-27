@@ -32,7 +32,7 @@ AUTO_HEADSET = "(auto - where Discord plays)"
 VOICE_WINDOWS = "Windows built-in voice (robotic)"
 VOICE_FILE = "My own recording..."
 TRANSCRIPT_MAX_LINES = 300
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 
 
 class Hotkeys:
@@ -212,7 +212,9 @@ class ChapinatorApp:
         T.apply(self.root)
 
         # ---- player header: logo, scrolling LCD status, VU meters, visualizer
-        self.header = T.PlayerHeader(self.root, APP_VERSION)
+        self._listen_since: float | None = None
+        self.header = T.PlayerHeader(self.root, APP_VERSION, on_listen=self._toggle_listening,
+                                     on_say=self._test_play)
         self.header.pack(fill="x")
         self.status_var = tk.StringVar(value="Starting...")
         self.auto_status_var = tk.StringVar()
@@ -970,8 +972,15 @@ class ChapinatorApp:
         self.auto_status_var.set(auto)
         route = "VIA CHAP BOT" if self.settings.output_mode == "bot" else "VIA MIC (VB-CABLE)"
         left = self.core.cooldown_remaining(now) if eng.running else 0.0
-        tags = f"{auto}  \u2022  {route}" + (f"  \u2022  CD {left:.1f}s" if left > 0 else "")
-        self.header.set_status(text, color, tags)
+        word = {"blue": "PLAYING", "gray": "READY", "red": "ROUTING OFF"}.get(color, "LISTENING")
+        tags = (f"{word}  \u2022  AUTO {'ON' if self.settings.auto_respond else 'OFF'}  \u2022  {route}"
+                + (f"  \u2022  COOLDOWN {left:.1f}s" if left > 0 else ""))
+        if self.core.listening and self._listen_since is None:
+            self._listen_since = now
+        elif not self.core.listening:
+            self._listen_since = None
+        clock = (now - self._listen_since) if self._listen_since is not None else None
+        self.header.set_status(text, color, tags, clock=clock, listening=self.core.listening)
         levels = {}
         for key in ("mic", "discord"):
             rms = eng.levels.get(key, 0.0)
