@@ -32,7 +32,7 @@ AUTO_HEADSET = "(auto - where Discord plays)"
 VOICE_WINDOWS = "Windows built-in voice (robotic)"
 VOICE_FILE = "My own recording..."
 TRANSCRIPT_MAX_LINES = 300
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 
 
 class Hotkeys:
@@ -454,7 +454,7 @@ class ChapinatorApp:
         self.bot_status_var = tk.StringVar(value=self.core.bot.text)
         self.bot_status = tk.Label(bot, textvariable=self.bot_status_var, anchor="w", justify="left",
                                    wraplength=740, font=(T.MONO, 9, "bold"), bg=T.LCD_BG, fg=T.DIM, padx=8, pady=5,
-                                   highlightthickness=1, highlightbackground="#2a3140")
+                                   highlightthickness=1, highlightbackground=T.EDGE)
         self.bot_status.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
         ttk.Label(bot, text="1.", font=(T.UI, 9, "bold")).grid(row=1, column=0, sticky="nw")
         step1 = ttk.Frame(bot)

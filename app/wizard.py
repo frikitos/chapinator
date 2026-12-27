@@ -191,7 +191,7 @@ class SetupWizard(tk.Toplevel):
     def _page_1_bot(self) -> None:
         self.wiz_bot_status = tk.Label(self.body, anchor="w", justify="left", wraplength=600,
                                        font=(T.MONO, 9, "bold"), bg=T.LCD_BG, fg=T.DIM, padx=8, pady=5,
-                                       highlightthickness=1, highlightbackground="#2a3140")
+                                       highlightthickness=1, highlightbackground=T.EDGE)
         self.wiz_bot_status.pack(anchor="w", fill="x", pady=(0, 6))
         steps = ttk.Frame(self.body)
         steps.pack(fill="x")

@@ -1,4 +1,4 @@
-"""'Chapamp' skin: a 2000s media-player look (dark glossy chrome, green LCD, VU meters).
+"""'Aero' skin: Frutiger Aero look (sky gradients, glossy aqua glass, green, bubbles).
 
 Everything is drawn with plain Tk: the glossy buttons, tabs, sliders and LEDs are small
 images generated at start-up, so no image files or extra libraries are needed.
@@ -13,31 +13,27 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 # ------------------------------------------------------------------ palette
-BG = "#12151c"          # window chrome
-PANEL = "#1b1f29"       # group boxes, wizard body
-EDGE = "#2f3645"        # panel borders
-FIELD = "#080a0f"       # entry / combobox fields
-TEXT = "#dfe6f2"
-DIM = "#8d97aa"
-ACCENT = "#43b8ff"      # aqua blue
-LIME = "#8cff4f"
-GOOD = "#6dff8a"
-BAD = "#ff6b6b"
-WARN = "#ffc94a"
-INFO = "#5cc8ff"
-TICKER_BG = "#2a2109"
-TICKER_FG = "#ffd257"
-LCD_BG = "#030b05"
-LCD_ON = "#59ff6e"
-LCD_DIM = "#1f5a2a"
-LCD_OFF = "#0b2410"
-STATE_COLORS = {"green": "#59ff6e", "orange": "#ffb02e", "red": "#ff5252", "blue": "#4fc3ff",
-                "gray": "#7d8796", "yellow": "#ffe04a"}
+BG = "#e3f1fb"          # window: pale sky
+PANEL = "#ffffff"       # cards, wizard body
+EDGE = "#bcd8ec"        # card borders
+FIELD = "#ffffff"
+TEXT = "#14324d"
+DIM = "#5f7c96"
+ACCENT = "#1683d4"      # aqua blue
+GOOD = "#23913a"
+BAD = "#cf3b3b"
+WARN = "#b87400"
+INFO = "#1683d4"
+TICKER_BG = "#fff7d9"
+TICKER_FG = "#6b4d00"
+LCD_BG = "#f1f9ff"      # glass status boxes
+STATE_COLORS = {"green": "#22a447", "orange": "#e8890c", "red": "#d93a3a", "blue": "#1683d4",
+                "gray": "#7f93a6", "yellow": "#d1a200"}
 
 if sys.platform == "win32":
-    UI, LOGO, MONO = "Tahoma", "Trebuchet MS", "Lucida Console"
+    UI, LOGO, SEMI, MONO = "Segoe UI", "Segoe UI Light", "Segoe UI Semibold", "Consolas"
 else:
-    UI, LOGO, MONO = "DejaVu Sans", "DejaVu Sans", "DejaVu Sans Mono"
+    UI, LOGO, SEMI, MONO = "DejaVu Sans", "DejaVu Sans", "DejaVu Sans", "DejaVu Sans Mono"
 
 _IMAGES: list[tk.PhotoImage] = []    # keep generated images alive
 
@@ -113,8 +109,8 @@ def _gloss(top: str, mid_hi: str, mid_lo: str, bottom: str):
 # --------------------------------------------------------------------- apply
 def apply(root: tk.Misc) -> ttk.Style:
     style = ttk.Style(root)
-    if "chapamp" in style.theme_names():
-        style.theme_use("chapamp")
+    if "chap-aero" in style.theme_names():
+        style.theme_use("chap-aero")
         return style
     s = max(1.0, root.winfo_fpixels("1i") / 96.0)
 
@@ -131,74 +127,80 @@ def apply(root: tk.Misc) -> ttk.Style:
     except tk.TclError:
         pass
 
-    style.theme_create("chapamp", parent="clam")
-    style.theme_use("chapamp")
+    style.theme_create("chap-aero", parent="clam")
+    style.theme_use("chap-aero")
 
-    # ---- generated images
+    def gloss_btn(w, h, r, stops, edge, under=PANEL):
+        return _raster(px(w), px(h), px(r), stops, edge, under)
+
     btn = {
-        "normal": _raster(px(28), px(24), px(5), _gloss("#5a6478", "#3a4252", "#262b36", "#343c4c"), "#0a0c11", PANEL),
-        "active": _raster(px(28), px(24), px(5), _gloss("#6fb6ff", "#3f7fc8", "#1f4f8f", "#3a86d8"), "#08162b", PANEL),
-        "pressed": _raster(px(28), px(24), px(5), _gloss("#1a3d6e", "#25528f", "#2b62a8", "#4b8fe0"), "#06101f", PANEL),
-        "disabled": _raster(px(28), px(24), px(5), [(0, "#262a33"), (1, "#20242c")], "#14171d", PANEL),
+        "normal": gloss_btn(28, 24, 6, _gloss("#ffffff", "#eef7fd", "#d9eefb", "#c6e6fa"), "#7eb3da"),
+        "active": gloss_btn(28, 24, 6, _gloss("#f5fcff", "#d4f0ff", "#a6dcf8", "#cdf0ff"), "#3c9be0"),
+        "pressed": gloss_btn(28, 24, 6, _gloss("#a5d6f4", "#bde2f8", "#cdebfb", "#e2f5ff"), "#2a7fc0"),
+        "disabled": gloss_btn(28, 24, 6, [(0, "#f4f7fa"), (1, "#e9eff4")], "#c9d6e0"),
     }
     play = {
-        "normal": _raster(px(32), px(30), px(7), _gloss("#d6ff9c", "#86e04c", "#4aa81f", "#7fe34a"), "#173d06", PANEL),
-        "active": _raster(px(32), px(30), px(7), _gloss("#ecffc8", "#a2f466", "#5cc02a", "#9af766"), "#1d4a08", PANEL),
-        "pressed": _raster(px(32), px(30), px(7), _gloss("#3f8f17", "#56ad27", "#69c636", "#a2f56e"), "#123004", PANEL),
-        "disabled": _raster(px(32), px(30), px(7), [(0, "#33402d"), (1, "#283224")], "#161c13", PANEL),
+        "normal": gloss_btn(34, 32, 15, _gloss("#e2ffcf", "#9de978", "#52c22f", "#8ae563"), "#2f8a17"),
+        "active": gloss_btn(34, 32, 15, _gloss("#f0ffe6", "#b2f293", "#62d03c", "#a2f27c"), "#2f8a17"),
+        "pressed": gloss_btn(34, 32, 15, _gloss("#4fb02c", "#62c23c", "#74d44c", "#b0f28e"), "#256d12"),
+        "disabled": gloss_btn(34, 32, 15, [(0, "#eef3ec"), (1, "#e1e9de")], "#bccab7"),
     }
     stop = {
-        "normal": _raster(px(32), px(30), px(7), _gloss("#ffc59c", "#ff8a4c", "#d4521c", "#ff8a4a"), "#4a1704", PANEL),
-        "active": _raster(px(32), px(30), px(7), _gloss("#ffdcc2", "#ffa46c", "#e6662c", "#ffa466"), "#561c06", PANEL),
-        "pressed": _raster(px(32), px(30), px(7), _gloss("#a83c10", "#c4501c", "#dc6630", "#ffa46c"), "#3a1203", PANEL),
+        "normal": gloss_btn(34, 32, 15, _gloss("#fff0e0", "#ffc08a", "#ff8f45", "#ffb878"), "#c0560f"),
+        "active": gloss_btn(34, 32, 15, _gloss("#fff7ee", "#ffd1a6", "#ffa060", "#ffc994"), "#c0560f"),
+        "pressed": gloss_btn(34, 32, 15, _gloss("#f07a30", "#ff8f45", "#ffa060", "#ffd0a0"), "#9c440a"),
         "disabled": play["disabled"],
     }
     tab = {
-        "normal": _raster(px(30), px(26), px(6), _gloss("#4a5366", "#2f3644", "#1d2129", "#262b35"), "#07090c", BG, square_bottom=True),
-        "active": _raster(px(30), px(26), px(6), _gloss("#5c6880", "#3a4458", "#252b37", "#303848"), "#07090c", BG, square_bottom=True),
-        "selected": _raster(px(30), px(26), px(6), _gloss("#8fd6ff", "#3f9ff0", "#1a6cc9", "#3d9cf0"), "#061a33", BG, square_bottom=True),
+        "normal": _raster(px(30), px(28), px(8), _gloss("#ffffff", "#f3f9fe", "#e2f1fb", "#eef7fd"), "#a9cce6", BG,
+                          square_bottom=True),
+        "active": _raster(px(30), px(28), px(8), _gloss("#ffffff", "#e6f6ff", "#c6e9fc", "#e0f4ff"), "#5aaee6", BG,
+                          square_bottom=True),
+        "selected": _raster(px(30), px(28), px(8), _gloss("#9ee0ff", "#48b4f5", "#1c8fe3", "#46b0f4"), "#0f6db8", BG,
+                            square_bottom=True),
     }
-    trough = _raster(px(16), px(8), px(4), [(0, "#020305"), (0.4, "#0b0e14"), (1, "#1a1f2a")], "#000000", PANEL)
-    orb = _raster(px(17), px(17), 0, [(0, "#c9ecff"), (0.5, "#3c9ff0"), (1, "#1559b0")], "#041327", PANEL,
-                  circle=True, highlight=0.75)
-    orb_hot = _raster(px(17), px(17), 0, [(0, "#e8f7ff"), (0.5, "#64b8ff"), (1, "#2472d0")], "#041327", PANEL,
-                      circle=True, highlight=0.85)
-    bar = _raster(px(16), px(12), px(3), _gloss("#e2ffb8", "#8ef052", "#4fb024", "#7fe04a"), "#163a06", FIELD)
-    bar_trough = _raster(px(16), px(12), px(3), [(0, "#020305"), (1, "#141821")], "#000000", PANEL)
-    vthumb = _raster(px(10), px(30), px(5), _gloss("#6d788e", "#454e60", "#2c323e", "#3d4555"), "#06080b", FIELD,
+    trough = _raster(px(16), px(8), px(4), [(0, "#bcd6e8"), (0.5, "#d8e9f4"), (1, "#f2f8fc")], "#9fbfd6", PANEL)
+    orb = _raster(px(18), px(18), 0, [(0, "#eaf8ff"), (0.5, "#4cbcff"), (1, "#167fd0")], "#0f5f9e", PANEL,
+                  circle=True, highlight=0.8)
+    orb_hot = _raster(px(18), px(18), 0, [(0, "#f5fcff"), (0.5, "#74ceff"), (1, "#2a93e0")], "#0f5f9e", PANEL,
+                      circle=True, highlight=0.9)
+    bar = _raster(px(16), px(12), px(6), _gloss("#e6ffd6", "#8ee26a", "#46bb2c", "#7cdc5a"), "#2f8a17", "#e7f2f9")
+    bar_trough = _raster(px(16), px(12), px(6), [(0, "#cfe2ef"), (1, "#f2f8fc")], "#a9c6da", PANEL)
+    vthumb = _raster(px(10), px(30), px(5), _gloss("#ffffff", "#e8f4fc", "#cfe6f6", "#dcedf8"), "#8fbbdb", "#f3f9fd",
                      vertical=False)
-    vthumb_hot = _raster(px(10), px(30), px(5), _gloss("#8fd0ff", "#4590dc", "#22609f", "#3d8ad6"), "#06080b", FIELD,
-                         vertical=False)
-    vtrough = _raster(px(10), px(30), px(5), [(0, "#030407"), (1, "#0d1016")], None, FIELD, vertical=False)
-    led_off = _raster(px(14), px(14), px(3), [(0, "#050608"), (1, "#20252f")], "#3a4252", PANEL)
-    led_on = _raster(px(14), px(14), px(3), _gloss("#e4ffcc", "#8cff4f", "#3fbf1a", "#7cff44"), "#1d5a08", PANEL)
-    led_hot = _raster(px(14), px(14), px(3), [(0, "#0a0d12"), (1, "#2a3240")], ACCENT, PANEL)
-    radio_off = _raster(px(14), px(14), 0, [(0, "#040507"), (1, "#222834")], "#3a4252", PANEL, circle=True)
-    radio_on = _raster(px(14), px(14), 0, [(0, "#d6f1ff"), (0.5, "#43b8ff"), (1, "#1563c4")], "#06213f", PANEL,
-                       circle=True, highlight=0.6)
-    radio_hot = _raster(px(14), px(14), 0, [(0, "#0a0d12"), (1, "#2a3240")], ACCENT, PANEL, circle=True)
+    vthumb_hot = _raster(px(10), px(30), px(5), _gloss("#f2fbff", "#bfe6fb", "#7fcaf4", "#a9dcf8"), "#3c9be0",
+                         "#f3f9fd", vertical=False)
+    vtrough = _raster(px(10), px(30), px(5), [(0, "#e7f1f8"), (1, "#f6fafd")], None, PANEL, vertical=False)
+    chk_off = _raster(px(15), px(15), px(4), _gloss("#ffffff", "#f4f9fd", "#e4f0f8", "#f0f7fc"), "#86aecb", PANEL)
+    chk_on = _raster(px(15), px(15), px(4), _gloss("#e8ffd9", "#9be774", "#4cbf2c", "#86e05e"), "#2f8a17", PANEL)
+    chk_hot = _raster(px(15), px(15), px(4), _gloss("#ffffff", "#eef8ff", "#d7eefc", "#e8f6ff"), "#3c9be0", PANEL)
+    rad_off = _raster(px(15), px(15), 0, [(0, "#ffffff"), (1, "#dcebf6")], "#86aecb", PANEL, circle=True,
+                      highlight=0.3)
+    rad_on = _raster(px(15), px(15), 0, [(0, "#e2f6ff"), (0.5, "#45b6fa"), (1, "#1477cc")], "#0f5f9e", PANEL,
+                     circle=True, highlight=0.7)
+    rad_hot = _raster(px(15), px(15), 0, [(0, "#ffffff"), (1, "#d7eefc")], "#3c9be0", PANEL, circle=True,
+                      highlight=0.3)
 
-    b = px(6)
     style.element_create("Button.button", "image", btn["normal"], ("disabled", btn["disabled"]),
-                         ("pressed", btn["pressed"]), ("active", btn["active"]), border=b, sticky="nsew")
+                         ("pressed", btn["pressed"]), ("active", btn["active"]), border=px(7), sticky="nsew")
     style.element_create("Play.button", "image", play["normal"], ("disabled", play["disabled"]),
-                         ("pressed", play["pressed"]), ("active", play["active"]), border=px(8), sticky="nsew")
+                         ("pressed", play["pressed"]), ("active", play["active"]), border=px(15), sticky="nsew")
     style.element_create("Stop.button", "image", stop["normal"], ("disabled", stop["disabled"]),
-                         ("pressed", stop["pressed"]), ("active", stop["active"]), border=px(8), sticky="nsew")
+                         ("pressed", stop["pressed"]), ("active", stop["active"]), border=px(15), sticky="nsew")
     style.element_create("Notebook.tab", "image", tab["normal"], ("selected", tab["selected"]),
-                         ("active", tab["active"]), border=(px(7), px(7), px(7), px(4)), sticky="nsew")
+                         ("active", tab["active"]), border=(px(9), px(9), px(9), px(4)), sticky="nsew")
     style.element_create("Horizontal.Scale.trough", "image", trough, border=px(4), sticky="ew")
     style.element_create("Horizontal.Scale.slider", "image", orb, ("pressed", orb_hot), ("active", orb_hot),
                          sticky="")
-    style.element_create("Horizontal.Progressbar.trough", "image", bar_trough, border=px(4), sticky="nsew")
-    style.element_create("Horizontal.Progressbar.pbar", "image", bar, border=px(4), sticky="nsew")
+    style.element_create("Horizontal.Progressbar.trough", "image", bar_trough, border=px(6), sticky="nsew")
+    style.element_create("Horizontal.Progressbar.pbar", "image", bar, border=px(6), sticky="nsew")
     style.element_create("Vertical.Scrollbar.trough", "image", vtrough, border=px(4), sticky="ns")
     style.element_create("Vertical.Scrollbar.thumb", "image", vthumb, ("pressed", vthumb_hot),
                          ("active", vthumb_hot), border=px(4), sticky="nsew")
-    style.element_create("Checkbutton.indicator", "image", led_off, ("selected", led_on),
-                         ("active", led_hot), width=px(14), sticky="w", padding=(0, 0, px(6), 0))
-    style.element_create("Radiobutton.indicator", "image", radio_off, ("selected", radio_on),
-                         ("active", radio_hot), width=px(14), sticky="w", padding=(0, 0, px(6), 0))
+    style.element_create("Checkbutton.indicator", "image", chk_off, ("selected", chk_on),
+                         ("active", chk_hot), width=px(15), sticky="w", padding=(0, 0, px(6), 0))
+    style.element_create("Radiobutton.indicator", "image", rad_off, ("selected", rad_on),
+                         ("active", rad_hot), width=px(15), sticky="w", padding=(0, 0, px(6), 0))
 
     for name, elem in (("TButton", "Button.button"), ("Play.TButton", "Play.button"), ("Stop.TButton", "Stop.button")):
         style.layout(name, [(elem, {"sticky": "nsew", "children": [
@@ -212,58 +214,51 @@ def apply(root: tk.Misc) -> ttk.Style:
         ("Radiobutton.indicator", {"side": "left", "sticky": ""}),
         ("Radiobutton.label", {"side": "left", "sticky": "nsew"})]})])
 
-    # ---- colours and fonts
     style.configure(".", background=PANEL, foreground=TEXT, font=(UI, 9), bordercolor=EDGE, lightcolor=EDGE,
-                    darkcolor=EDGE, troughcolor=FIELD, fieldbackground=FIELD, selectbackground="#1f5fae",
+                    darkcolor=EDGE, troughcolor="#e7f2f9", fieldbackground=FIELD, selectbackground="#3aa0e8",
                     selectforeground="#ffffff", insertcolor=TEXT, focuscolor=ACCENT, arrowcolor=ACCENT)
-    style.map(".", foreground=[("disabled", "#5a6272")])
+    style.map(".", foreground=[("disabled", "#9aabba")])
     style.configure("Window.TFrame", background=BG)
     style.configure("TLabelframe", background=PANEL, bordercolor=EDGE, lightcolor=PANEL, darkcolor=PANEL,
                     relief="solid", borderwidth=1)
-    style.configure("TLabelframe.Label", background=PANEL, foreground=ACCENT, font=(UI, 9, "bold"))
-    style.configure("TButton", foreground=TEXT, padding=(px(10), px(4)), font=(UI, 9, "bold"), anchor="center")
-    style.map("TButton", foreground=[("disabled", "#5a6272"), ("active", "#ffffff")])
-    style.configure("Play.TButton", foreground="#0d2600", padding=(px(16), px(7)), font=(UI, 11, "bold"))
-    style.map("Play.TButton", foreground=[("disabled", "#5f6b58")])
-    style.configure("Stop.TButton", foreground="#2b0b00", padding=(px(16), px(7)), font=(UI, 11, "bold"))
-    style.configure("Big.TButton", padding=(px(16), px(7)), font=(UI, 11, "bold"))
+    style.configure("TLabelframe.Label", background=PANEL, foreground=ACCENT, font=(SEMI, 10))
+    style.configure("TButton", foreground="#123a5a", padding=(px(12), px(4)), font=(UI, 9), anchor="center")
+    style.map("TButton", foreground=[("disabled", "#9aabba")])
+    style.configure("Play.TButton", foreground="#0f3d05", padding=(px(18), px(7)), font=(SEMI, 11))
+    style.map("Play.TButton", foreground=[("disabled", "#8fa08a")])
+    style.configure("Stop.TButton", foreground="#4a1500", padding=(px(18), px(7)), font=(SEMI, 11))
+    style.configure("Big.TButton", padding=(px(18), px(7)), font=(SEMI, 11))
     style.configure("TNotebook", background=BG, borderwidth=0, tabmargins=(px(2), px(4), px(2), 0))
-    style.configure("TNotebook.Tab", foreground="#b9c3d6", padding=(px(14), px(5)), font=(UI, 9, "bold"),
-                    background=BG)
-    style.map("TNotebook.Tab", foreground=[("selected", "#ffffff"), ("active", "#ffffff")],
-              expand=[("selected", (0, px(2), 0, 0))])
+    style.configure("TNotebook.Tab", foreground="#2a5578", padding=(px(16), px(5)), font=(SEMI, 9), background=BG)
+    style.map("TNotebook.Tab", foreground=[("selected", "#ffffff")], expand=[("selected", (0, px(2), 0, 0))])
     style.configure("TCheckbutton", background=PANEL, foreground=TEXT, padding=(0, px(2)))
-    style.map("TCheckbutton", background=[("active", PANEL)], foreground=[("active", "#ffffff")])
+    style.map("TCheckbutton", background=[("active", PANEL)], foreground=[("active", ACCENT)])
     style.configure("TRadiobutton", background=PANEL, foreground=TEXT, padding=(0, px(2)))
-    style.map("TRadiobutton", background=[("active", PANEL)], foreground=[("active", "#ffffff")])
-    field = dict(fieldbackground=FIELD, foreground=TEXT, bordercolor="#3a4354", lightcolor=FIELD, darkcolor=FIELD,
-                 insertcolor=LIME, padding=(px(4), px(3)))
+    style.map("TRadiobutton", background=[("active", PANEL)], foreground=[("active", ACCENT)])
+    field = dict(fieldbackground=FIELD, foreground=TEXT, bordercolor="#a9c9e2", lightcolor=FIELD, darkcolor=FIELD,
+                 insertcolor=ACCENT, padding=(px(5), px(3)))
     style.configure("TEntry", **field)
-    style.map("TEntry", bordercolor=[("focus", ACCENT)], lightcolor=[("focus", FIELD)])
-    style.configure("TCombobox", background="#2b313e", arrowcolor=ACCENT, selectbackground=FIELD,
+    style.map("TEntry", bordercolor=[("focus", "#3c9be0")], lightcolor=[("focus", "#d6ecfb")])
+    style.configure("TCombobox", background="#e4f3fc", arrowcolor=ACCENT, selectbackground=FIELD,
                     selectforeground=TEXT, **field)
-    style.map("TCombobox", fieldbackground=[("readonly", FIELD), ("disabled", "#14171d")],
-              foreground=[("disabled", "#5a6272")], background=[("active", "#3a4a66"), ("pressed", "#1f5fae")],
-              bordercolor=[("focus", ACCENT)], selectbackground=[("readonly", FIELD)],
-              selectforeground=[("readonly", LIME)])
-    style.configure("TSpinbox", background="#2b313e", arrowcolor=ACCENT, **field)
-    style.map("TSpinbox", bordercolor=[("focus", ACCENT)], background=[("active", "#3a4a66")])
+    style.map("TCombobox", fieldbackground=[("readonly", FIELD), ("disabled", "#f1f5f8")],
+              foreground=[("disabled", "#9aabba")], background=[("active", "#cdeafc"), ("pressed", "#a6dcf8")],
+              bordercolor=[("focus", "#3c9be0")], selectbackground=[("readonly", FIELD)],
+              selectforeground=[("readonly", TEXT)])
+    style.configure("TSpinbox", background="#e4f3fc", arrowcolor=ACCENT, **field)
+    style.map("TSpinbox", bordercolor=[("focus", "#3c9be0")], background=[("active", "#cdeafc")])
     style.configure("Horizontal.TScale", background=PANEL)
     style.configure("Horizontal.TProgressbar", thickness=px(12))
     style.configure("TSeparator", background=EDGE)
-    style.configure("WizHeader.TLabel", background=BG, foreground="#ffffff", font=(LOGO, 15, "bold italic"))
-    style.configure("WizStep.TLabel", background=BG, foreground=ACCENT, font=(UI, 9, "bold"))
+    style.configure("WizHeader.TLabel", background=BG, foreground="#0f4a7a", font=(LOGO, 18))
+    style.configure("WizStep.TLabel", background=BG, foreground=ACCENT, font=(SEMI, 9))
     style.configure("Dim.TLabel", foreground=DIM)
 
-    root.option_add("*TCombobox*Listbox.background", FIELD)
-    root.option_add("*TCombobox*Listbox.foreground", LCD_ON)
-    root.option_add("*TCombobox*Listbox.selectBackground", "#1f5fae")
+    root.option_add("*TCombobox*Listbox.background", "#ffffff")
+    root.option_add("*TCombobox*Listbox.foreground", TEXT)
+    root.option_add("*TCombobox*Listbox.selectBackground", "#3aa0e8")
     root.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
-    root.option_add("*TCombobox*Listbox.font", (MONO, 9))
-    root.option_add("*Menu.background", PANEL)
-    root.option_add("*Menu.foreground", TEXT)
-    root.option_add("*Menu.activeBackground", "#1f5fae")
-    root.option_add("*Menu.activeForeground", "#ffffff")
+    root.option_add("*TCombobox*Listbox.font", (UI, 9))
     root.option_add("*Toplevel.background", BG)
     try:
         root.configure(bg=BG)
@@ -272,59 +267,63 @@ def apply(root: tk.Misc) -> ttk.Style:
     return style
 
 
-def dark_titlebar(window: tk.Misc) -> None:
-    """Windows 10/11: make the native title bar dark to match the skin. Harmless elsewhere."""
+def titlebar(window: tk.Misc) -> None:
+    """Windows 11: tint the native title bar sky blue with white text. Harmless elsewhere."""
     if sys.platform != "win32":
         return
     try:
         import ctypes
         window.update_idletasks()
         hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
-        value = ctypes.c_int(1)
-        for attr in (20, 19):   # DWMWA_USE_IMMERSIVE_DARK_MODE (new id, then pre-20H1 id)
-            if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value), ctypes.sizeof(value)) == 0:
-                break
+        for attr, rgb in ((35, (0x2e, 0x9f, 0xe6)), (36, (0xff, 0xff, 0xff))):   # caption, caption text
+            value = ctypes.c_int(rgb[0] | (rgb[1] << 8) | (rgb[2] << 16))   # COLORREF 0x00BBGGRR
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value), ctypes.sizeof(value))
     except Exception:
         pass
 
 
+dark_titlebar = titlebar   # older name
+
+
 def ticker(parent: tk.Misc, text: str, wraplength: int = 780) -> tk.Label:
-    """The amber heads-up strip."""
-    return tk.Label(parent, text="\u25ba  " + text, anchor="w", justify="left", bg=TICKER_BG, fg=TICKER_FG,
-                    padx=8, pady=4, wraplength=wraplength, font=(UI, 8, "bold"),
-                    highlightthickness=1, highlightbackground="#5a4512")
+    """Soft info bar for the privacy heads-up."""
+    return tk.Label(parent, text=text, anchor="w", justify="left", bg=TICKER_BG, fg=TICKER_FG,
+                    padx=10, pady=5, wraplength=wraplength, font=(UI, 9),
+                    highlightthickness=1, highlightbackground="#ecd58e")
 
 
 def style_playlist(text: tk.Text) -> None:
-    """Make the transcript look like a playlist window."""
-    text.configure(bg="#020403", fg=LCD_ON, insertbackground=LCD_ON, selectbackground="#1f4f9a",
+    """Clean, light transcript."""
+    text.configure(bg="#fbfdff", fg=TEXT, insertbackground=ACCENT, selectbackground="#3aa0e8",
                    selectforeground="#ffffff", font=(MONO, 9), relief="flat", borderwidth=0,
-                   highlightthickness=1, highlightbackground="#2a3140", highlightcolor=ACCENT, padx=6, pady=4)
-    text.tag_configure("played", foreground="#ffffff", background="#123c78", font=(MONO, 9, "bold"))
+                   highlightthickness=1, highlightbackground="#cfe3f2", highlightcolor="#3c9be0", padx=8, pady=6,
+                   spacing1=1)
+    text.tag_configure("played", foreground="#11621f", background="#e2f7d9", font=(MONO, 9, "bold"))
     text.tag_configure("skip", foreground=WARN)
-    text.tag_configure("quiet", foreground="#3f8a50")
+    text.tag_configure("quiet", foreground="#8aa0b4")
     text.tag_configure("info", foreground=INFO)
     text.tag_configure("error", foreground=BAD)
 
 
-# ------------------------------------------------------------- header + LCD
+# ------------------------------------------------------------- header + glass pod
 class PlayerHeader(tk.Canvas):
-    """Chrome title strip with the logo, a scrolling LCD status, VU meters and a visualizer.
+    """Sky banner with grassy hills and rising bubbles, plus a glass status pod with level
+    meters and a little equalizer. The meters and equalizer only move with real audio levels
+    (and while the phrase plays)."""
 
-    The visualizer only moves with the real mic / Discord levels (and while the phrase plays).
-    """
-
-    HEIGHT = 86
-    LOGO_W = 228
-    BARS = 18
-    BAR_SEGS = 12
-    METER_SEGS = 28
+    HEIGHT = 88
+    LOGO_W = 236
+    BARS = 16
+    BAR_SEGS = 10
+    METER_SEGS = 40
+    BUBBLES = 10
+    SKY = [(0.0, "#2e9fe6"), (0.55, "#7fcdf7"), (1.0, "#d9f3ff")]
 
     def __init__(self, parent: tk.Misc, version: str) -> None:
         super().__init__(parent, height=self.HEIGHT, highlightthickness=0, bd=0, bg=BG)
         self.version = version
-        self._lcd_font = tkfont.Font(family=MONO, size=10, weight="bold")
-        self._small = tkfont.Font(family=MONO, size=8)
+        self._status_font = tkfont.Font(family=SEMI, size=11)
+        self._small = tkfont.Font(family=UI, size=8)
         self._status = "Starting..."
         self._state = "gray"
         self._tags = ""
@@ -335,9 +334,10 @@ class PlayerHeader(tk.Canvas):
         self._peaks = [0.0] * self.BARS
         self._meter = {"mic": 0.0, "discord": 0.0}
         self._items: dict = {}
+        self._bubbles: list[dict] = []
         self._width = 0
-        self._job = None
         self._tick_count = 0
+        self._rng = random.Random(7)
         self.bind("<Configure>", self._on_resize)
         self._job = self.after(60, self._animate)
 
@@ -360,7 +360,40 @@ class PlayerHeader(tk.Canvas):
             self._job = None
         super().destroy()
 
-    # ---- drawing
+    # ---- drawing helpers
+    def _round_rect(self, x0, y0, x1, y1, r, **kw):
+        pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1,
+               x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
+        return self.create_polygon(pts, smooth=True, **kw)
+
+    def _gradient_round(self, x0, y0, x1, y1, r, stops) -> None:
+        h = y1 - y0
+        for i in range(int(h)):
+            y = y0 + i + 0.5
+            dy = max(0.0, max(y0 + r - y, y - (y1 - r)))
+            dx = r - math.sqrt(max(0.0, r * r - dy * dy)) if dy > 0 else 0.0
+            self.create_line(x0 + dx, y, x1 - dx, y, fill=_hex(*_ramp(stops, i / max(1, h - 1))))
+
+    @staticmethod
+    def _ramp_color(frac: float) -> str:
+        if frac > 0.92:
+            return "#ff8a3d"
+        return _hex(*_ramp([(0, "#5fd35a"), (0.6, "#2fc0d8"), (1, "#1a8fe0")], frac))
+
+    def _spawn(self, b: dict, anywhere: bool) -> None:
+        w = max(self._width, 400)
+        b["r"] = self._rng.uniform(3, 11)
+        b["x"] = self._rng.uniform(0, w)
+        b["y"] = self._rng.uniform(0, self.HEIGHT) if anywhere else self.HEIGHT + b["r"] + self._rng.uniform(0, 30)
+        b["v"] = self._rng.uniform(0.25, 0.7)
+        b["phase"] = self._rng.uniform(0, math.tau)
+
+    def _draw_bubble(self, b: dict) -> None:
+        x, y, r = b["x"], b["y"], b["r"]
+        self.coords(b["ring"], x - r, y - r, x + r, y + r)
+        self.coords(b["shine"], x - r * 0.7, y - r * 0.7, x + r * 0.15, y + r * 0.15)
+
+    # ---- static scene
     def _on_resize(self, event) -> None:
         if event.width != self._width:
             self._width = event.width
@@ -369,110 +402,139 @@ class PlayerHeader(tk.Canvas):
     def _draw_static(self) -> None:
         self.delete("all")
         w, h = max(self._width, 400), self.HEIGHT
-        top, bottom = _rgb("#4a5368"), _rgb("#151922")
         for y in range(h):
-            t = y / (h - 1)
-            c = _mix(top, bottom, t) if t < 0.5 else _mix(_rgb("#1d212b"), _rgb("#0e1015"), (t - 0.5) * 2)
-            self.create_line(0, y, w, y, fill=_hex(*c))
-        self.create_line(0, 0, w, 0, fill="#7c88a0")
-        self.create_line(0, h - 1, w, h - 1, fill="#05060a")
+            self.create_line(0, y, w, y, fill=_hex(*_ramp(self.SKY, y / (h - 1))))
+        # sun glow, top left
+        for i, rr in enumerate((70, 52, 36, 22)):
+            col = _hex(*_mix(_rgb("#7fcdf7"), (255, 255, 255), 0.18 + i * 0.16))
+            self.create_oval(205 - rr, -38 - rr, 205 + rr, -38 + rr, fill=col, outline="")
+        # rolling hills
+        back = [0, h]
+        front = [0, h]
+        for i in range(0, 41):
+            x = w * i / 40
+            back += [x, h - 11 - 5 * math.sin(i / 40 * math.pi * 2.2 + 0.8)]
+            front += [x, h - 5 - 3.5 * math.sin(i / 40 * math.pi * 3.1 + 2.1)]
+        back += [w, h]
+        front += [w, h]
+        self.create_polygon(back, fill="#9fe27a", outline="", smooth=True)
+        self.create_polygon(front, fill="#5cc53c", outline="", smooth=True)
+        self.create_line(0, h - 1, w, h - 1, fill="#3f9e26")
+        # bubbles (behind the logo and pod)
+        self._bubbles = []
+        for _ in range(self.BUBBLES):
+            b: dict = {}
+            self._spawn(b, anywhere=True)
+            b["ring"] = self.create_oval(0, 0, 1, 1, outline="#f4fcff", width=1)
+            b["shine"] = self.create_arc(0, 0, 1, 1, start=100, extent=80, style="arc", outline="#ffffff", width=2)
+            self._draw_bubble(b)
+            self._bubbles.append(b)
         # logo
-        self.create_text(16, 18, anchor="w", text="I  S U P P O S E", fill=ACCENT, font=(UI, 8, "bold"))
-        self.create_text(15, 43, anchor="w", text="Chapinator", fill="#05070b", font=(LOGO, 22, "bold italic"))
-        self.create_text(13, 41, anchor="w", text="Chapinator", fill="#eef3fb", font=(LOGO, 22, "bold italic"))
-        self.create_text(16, 68, anchor="w", text=f"v{self.version}  \u2022  deadpan edition", fill=DIM,
-                         font=(UI, 8))
-        # LCD bezel
-        x0, y0, x1, y1 = self.LOGO_W, 8, w - 10, h - 9
-        self._round_rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2, 7, fill="#05070a", outline="#5b6578")
-        self._round_rect(x0, y0, x1, y1, 6, fill=LCD_BG, outline="#000000")
-        self.create_line(x0 + 6, y0 + 1, x1 - 6, y0 + 1, fill="#0a1a0d")
-        # visualizer frame
-        vw = self.BARS * 6 + 8
-        vx0 = x1 - vw - 8
-        self._vis_box = (vx0, y0 + 8, x1 - 8, y1 - 8)
-        self._text_box = (x0 + 12, vx0 - 12)
-        self._items = {}
-        self._items["glyph"] = self.create_text(x0 + 12, y0 + 16, anchor="w", text="\u25a0",
-                                                fill=STATE_COLORS["gray"], font=self._lcd_font)
-        self._items["status"] = self.create_text(x0 + 30, y0 + 16, anchor="w", text="", fill=LCD_ON,
-                                                 font=self._lcd_font)
-        self._items["tags"] = self.create_text(x0 + 12, y0 + 34, anchor="w", text="", fill=LCD_DIM,
-                                               font=self._small)
-        # VU meters
-        avail = (vx0 - 12) - (x0 + 12)
-        half = (avail - 16) // 2
+        shadow = "#1f78bb"
+        self.create_text(19, 17, anchor="w", text="I  S U P P O S E", fill=shadow, font=(SEMI, 8))
+        self.create_text(18, 16, anchor="w", text="I  S U P P O S E", fill="#ffffff", font=(SEMI, 8))
+        self.create_text(17, 42, anchor="w", text="Chapinator", fill=shadow, font=(LOGO, 25))
+        self.create_text(16, 41, anchor="w", text="Chapinator", fill="#ffffff", font=(LOGO, 25))
+        self.create_text(19, 66, anchor="w", text=f"version {self.version}", fill=shadow, font=(UI, 8))
+        self.create_text(18, 65, anchor="w", text=f"version {self.version}", fill="#ffffff", font=(UI, 8))
+        # glass pod
+        x0, y0, x1, y1 = self.LOGO_W, 9, w - 12, h - 10
+        self._round_rect(x0 - 1, y0 + 2, x1 + 1, y1 + 3, 14, fill="#3f8fc4", outline="")  # soft drop shadow
+        self._gradient_round(x0, y0, x1, y1, 13, [(0, "#ffffff"), (0.46, "#f2faff"), (0.5, "#ddf0fc"),
+                                                   (1, "#eef8ff")])
+        self._round_rect(x0, y0, x1, y1, 13, fill="", outline="#8fc8ec")
+        self.create_line(x0 + 14, y0 + 1.5, x1 - 14, y0 + 1.5, fill="#ffffff")
+        vw = self.BARS * 7 + 6
+        vx0 = x1 - vw - 12
+        self._vis_box = (vx0, y0 + 10, x1 - 12, y1 - 10)
+        self.create_line(vx0 - 10, y0 + 10, vx0 - 10, y1 - 10, fill="#cfe6f5")
+        self._text_box = (x0 + 16, vx0 - 18)
+        self._items = {
+            "glyph": self.create_text(x0 + 16, y0 + 17, anchor="w", text="\u25cf",
+                                      fill=STATE_COLORS["gray"], font=(UI, 11)),
+            "status": self.create_text(x0 + 34, y0 + 17, anchor="w", text="", fill="#0f3a5c",
+                                       font=self._status_font),
+            "tags": self.create_text(x0 + 16, y0 + 36, anchor="w", text="", fill="#4f7597", font=self._small),
+        }
+        # level meters: pill tracks filled with a green-to-aqua glow
+        avail = (vx0 - 18) - (x0 + 16)
+        half = (avail - 18) // 2
         self._meter_items = {}
-        for i, (key, label) in enumerate((("mic", "MIC"), ("discord", "DSC"))):
-            mx = x0 + 12 + i * (half + 16)
-            self.create_text(mx, y1 - 13, anchor="w", text=label, fill=LCD_DIM, font=self._small)
-            seg_x = mx + 30
-            seg_w = max(2.0, (half - 30) / self.METER_SEGS)
+        for i, (key, label) in enumerate((("mic", "Mic"), ("discord", "Discord"))):
+            mx = x0 + 16 + i * (half + 18)
+            self.create_text(mx, y1 - 13, anchor="w", text=label, fill="#4f7597", font=self._small)
+            tx0, tx1 = mx + 46, mx + half
+            self._round_rect(tx0, y1 - 18, tx1, y1 - 8, 5, fill="#d3e9f7", outline="#b6d6ec")
+            seg_w = (tx1 - tx0 - 4) / self.METER_SEGS
             segs = []
-            for s in range(self.METER_SEGS):
-                sx = seg_x + s * seg_w
-                segs.append(self.create_rectangle(sx, y1 - 18, sx + seg_w - 1.5, y1 - 8, outline="", fill=LCD_OFF))
+            for sgi in range(self.METER_SEGS):
+                sx = tx0 + 2 + sgi * seg_w
+                segs.append(self.create_rectangle(sx, y1 - 16, sx + seg_w + 0.6, y1 - 10, outline="",
+                                                  fill="#d3e9f7"))
             self._meter_items[key] = segs
-        # spectrum bars
+        # equalizer
         bx0, by0, bx1, by1 = self._vis_box
         seg_h = (by1 - by0) / self.BAR_SEGS
-        self._bar_items = []
-        self._peak_items = []
+        self._bar_items, self._peak_items = [], []
         for b in range(self.BARS):
-            x = bx0 + 4 + b * 6
+            x = bx0 + 3 + b * 7
             col = []
-            for s in range(self.BAR_SEGS):
-                y = by1 - (s + 1) * seg_h
-                col.append(self.create_rectangle(x, y + 1, x + 4, y + seg_h, outline="", fill=LCD_OFF))
+            for sgi in range(self.BAR_SEGS):
+                y = by1 - (sgi + 1) * seg_h
+                col.append(self.create_rectangle(x, y + 1, x + 5, y + seg_h, outline="", fill="#e1f1fb"))
             self._bar_items.append(col)
-            self._peak_items.append(self.create_rectangle(x, by1 - 2, x + 4, by1 - 1, outline="", fill=LCD_DIM))
+            self._peak_items.append(self.create_rectangle(x, by1 - 2, x + 5, by1 - 1, outline="", fill="#b9dcf2"))
         self._lit = [[-1, -1] for _ in range(self.BARS)]
         self._meter_lit = {"mic": -1, "discord": -1}
         self._render_text()
 
-    def _round_rect(self, x0, y0, x1, y1, r, **kw):
-        pts = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1, x1 - r, y1, x0 + r, y1,
-               x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
-        return self.create_polygon(pts, smooth=True, **kw)
-
-    @staticmethod
-    def _seg_color(frac: float) -> str:
-        if frac > 0.85:
-            return "#ff4a3a"
-        if frac > 0.65:
-            return "#ffd23a"
-        return LCD_ON
+    # ---- live parts
+    def _fit(self, text: str, width: float) -> str:
+        if self._status_font.measure(text) <= width:
+            return text
+        loop = text + "     \u2022     "
+        k = self._scroll % len(loop)
+        doubled = loop + loop
+        lo, hi = 1, len(loop)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if self._status_font.measure(doubled[k:k + mid]) <= width:
+                lo = mid
+            else:
+                hi = mid - 1
+        return doubled[k:k + lo]
 
     def _render_text(self) -> None:
         if not self._items:
             return
         x_text, x_end = self._text_box[0] + 18, self._text_box[1]
-        cw = max(1, self._lcd_font.measure("0"))
-        n = max(8, int((x_end - x_text) / cw))
-        text = self._status
-        if len(text) > n:
-            loop = text + "   ***   "
-            k = self._scroll % len(loop)
-            text = (loop + loop)[k:k + n]
-        self.itemconfigure(self._items["status"], text=text)
-        self.coords(self._items["status"], x_text, self.coords(self._items["glyph"])[1])
-        glyph = {"blue": "\u25ba", "green": "\u25cf", "orange": "\u25cf", "yellow": "\u25cf",
-                 "red": "\u25a0", "gray": "\u2016"}.get(self._state, "\u25a0")
-        self.itemconfigure(self._items["glyph"], text=glyph, fill=STATE_COLORS.get(self._state, LCD_ON))
+        self.itemconfigure(self._items["status"], text=self._fit(self._status, x_end - x_text))
+        glyph = {"blue": "\u25ba", "red": "\u25a0", "gray": "\u25cb"}.get(self._state, "\u25cf")
+        self.itemconfigure(self._items["glyph"], text=glyph, fill=STATE_COLORS.get(self._state, ACCENT))
         self.itemconfigure(self._items["tags"], text=self._tags)
 
     def _animate(self) -> None:
         self._job = None
         try:
             self._tick_count += 1
-            if self._tick_count % 4 == 0:
+            if self._tick_count % 3 == 0:
                 self._scroll += 1
             if self._items:
                 self._render_text()
+                self._animate_bubbles()
                 self._animate_meters()
         except tk.TclError:
             return
         self._job = self.after(60, self._animate)
+
+    def _animate_bubbles(self) -> None:
+        t = self._tick_count * 0.06
+        for b in self._bubbles:
+            b["y"] -= b["v"]
+            b["x"] += 0.25 * math.sin(t + b["phase"])
+            if b["y"] + b["r"] < 0:
+                self._spawn(b, anywhere=False)
+            self._draw_bubble(b)
 
     def _animate_meters(self) -> None:
         for key in ("mic", "discord"):
@@ -483,9 +545,9 @@ class PlayerHeader(tk.Canvas):
             lit = int(round(cur * self.METER_SEGS))
             if lit != self._meter_lit[key]:
                 self._meter_lit[key] = lit
-                for s, item in enumerate(self._meter_items[key]):
-                    frac = (s + 1) / self.METER_SEGS
-                    self.itemconfigure(item, fill=self._seg_color(frac) if s < lit else LCD_OFF)
+                for sgi, item in enumerate(self._meter_items[key]):
+                    frac = (sgi + 1) / self.METER_SEGS
+                    self.itemconfigure(item, fill=self._ramp_color(frac) if sgi < lit else "#d3e9f7")
         energy = max(self._levels.values()) if self._levels else 0.0
         if self._playing:
             energy = max(energy, 0.55 + 0.35 * random.random())
@@ -504,10 +566,10 @@ class PlayerHeader(tk.Canvas):
             plit = min(self.BAR_SEGS - 1, int(peak * self.BAR_SEGS))
             if [lit, plit] != self._lit[b]:
                 self._lit[b] = [lit, plit]
-                for s, item in enumerate(self._bar_items[b]):
-                    frac = (s + 1) / self.BAR_SEGS
-                    self.itemconfigure(item, fill=self._seg_color(frac) if s < lit else LCD_OFF)
+                for sgi, item in enumerate(self._bar_items[b]):
+                    frac = (sgi + 1) / self.BAR_SEGS
+                    self.itemconfigure(item, fill=self._ramp_color(min(frac, 0.9)) if sgi < lit else "#e1f1fb")
                 py = by1 - (plit + 1) * seg_h + 1
                 x = self.coords(self._peak_items[b])[0]
-                self.coords(self._peak_items[b], x, py, x + 4, py + 2)
-                self.itemconfigure(self._peak_items[b], fill="#c8ffd0" if peak > 0.04 else LCD_DIM)
+                self.coords(self._peak_items[b], x, py, x + 5, py + 2)
+                self.itemconfigure(self._peak_items[b], fill=ACCENT if peak > 0.04 else "#b9dcf2")
