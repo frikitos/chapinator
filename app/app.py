@@ -20,6 +20,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+import theme as T
 from config import Settings, default_config_path, load_settings, save_settings
 from paths import bundled_phrase, bundled_voices, is_frozen, log_dir
 
@@ -31,8 +32,7 @@ AUTO_HEADSET = "(auto - where Discord plays)"
 VOICE_WINDOWS = "Windows built-in voice (robotic)"
 VOICE_FILE = "My own recording..."
 TRANSCRIPT_MAX_LINES = 300
-COLORS = {"green": "#2e9e44", "orange": "#e08a00", "red": "#c62828", "blue": "#1e6fd9",
-          "gray": "#8a8a8a", "yellow": "#c9a400"}
+APP_VERSION = "1.3.0"
 
 
 class Hotkeys:
@@ -185,7 +185,7 @@ class ChapinatorApp:
                       "rhasspy/piper-voices:\n  " + "\n  ".join(credits) + "\n\n") if credits else ""
         messagebox.showinfo(
             "About I Suppose Chapinator",
-            "I Suppose Chapinator 1.3.0\n\n"
+            f"I Suppose Chapinator {APP_VERSION}\n\n"
             "Offline speech recognition: Vosk (Alpha Cephei), Apache 2.0.\n"
             "Accurate transcription: OpenAI Whisper models (MIT) via faster-whisper and CTranslate2 "
             "(MIT), converted by Systran. Runs on this PC.\n"
@@ -209,56 +209,33 @@ class ChapinatorApp:
 
     # =================================================================== UI
     def _build_ui(self) -> None:
-        style = ttk.Style(self.root)
-        if "vista" in style.theme_names():
-            style.theme_use("vista")
-        style.configure("Big.TButton", font=("Segoe UI", 11, "bold"), padding=6)
+        T.apply(self.root)
 
-        outer = ttk.Frame(self.root, padding=10)
+        # ---- player header: logo, scrolling LCD status, VU meters, visualizer
+        self.header = T.PlayerHeader(self.root, APP_VERSION)
+        self.header.pack(fill="x")
+        self.status_var = tk.StringVar(value="Starting...")
+        self.auto_status_var = tk.StringVar()
+
+        outer = ttk.Frame(self.root, padding=(10, 8, 10, 10), style="Window.TFrame")
         outer.pack(fill="both", expand=True)
         outer.columnconfigure(0, weight=1)
         row = 0
 
-        banner = tk.Label(
-            outer, anchor="w", justify="left", bg="#fff4cc", fg="#5a4500", padx=8, pady=6, wraplength=780,
-            font=("Segoe UI", 9, "bold"),
-            text=("Heads-up: tell everyone in the call that this app listens to the conversation. "
-                  "Speech is processed on this PC and nothing is recorded or saved."))
-        banner.grid(row=row, column=0, sticky="ew", pady=(0, 8))
-        row += 1
-
-        # ---- status
-        status = ttk.Frame(outer)
-        status.grid(row=row, column=0, sticky="ew")
-        status.columnconfigure(1, weight=1)
-        self.dot = tk.Canvas(status, width=16, height=16, highlightthickness=0)
-        self.dot.grid(row=0, column=0, padx=(0, 6))
-        self.dot_item = self.dot.create_oval(2, 2, 14, 14, fill=COLORS["gray"], outline="")
-        self.status_var = tk.StringVar(value="Starting...")
-        ttk.Label(status, textvariable=self.status_var, font=("Segoe UI", 10, "bold")).grid(row=0, column=1, sticky="w")
-        self.auto_status_var = tk.StringVar()
-        ttk.Label(status, textvariable=self.auto_status_var).grid(row=0, column=2, sticky="e")
-        meters = ttk.Frame(status)
-        meters.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(4, 0))
-        meters.columnconfigure(1, weight=1)
-        meters.columnconfigure(3, weight=1)
-        ttk.Label(meters, text="Mic").grid(row=0, column=0, padx=(0, 4))
-        self.mic_meter = ttk.Progressbar(meters, maximum=100)
-        self.mic_meter.grid(row=0, column=1, sticky="ew", padx=(0, 12))
-        ttk.Label(meters, text="Discord").grid(row=0, column=2, padx=(0, 4))
-        self.cap_meter = ttk.Progressbar(meters, maximum=100)
-        self.cap_meter.grid(row=0, column=3, sticky="ew")
+        banner = T.ticker(outer, "Heads-up: tell everyone in the call that this app is listening. "
+                                 "Speech stays on this PC; nothing is recorded or saved.")
+        banner.grid(row=row, column=0, sticky="ew")
         row += 1
 
         # ---- tabs keep the window short enough for laptop screens
         nb = ttk.Notebook(outer)
-        nb.grid(row=row, column=0, sticky="nsew", pady=(8, 0))
+        nb.grid(row=row, column=0, sticky="nsew", pady=(6, 0))
         outer.rowconfigure(row, weight=1)
-        tab_live = ttk.Frame(nb, padding=6)
-        tab_audio = ttk.Frame(nb, padding=6)
-        tab_tune = ttk.Frame(nb, padding=6)
-        tab_discord = ttk.Frame(nb, padding=6)
-        for tab, label in ((tab_live, "Live"), (tab_discord, "Discord"), (tab_audio, "Audio devices"),
+        tab_live = ttk.Frame(nb, padding=6, style="Window.TFrame")
+        tab_audio = ttk.Frame(nb, padding=6, style="Window.TFrame")
+        tab_tune = ttk.Frame(nb, padding=6, style="Window.TFrame")
+        tab_discord = ttk.Frame(nb, padding=6, style="Window.TFrame")
+        for tab, label in ((tab_live, "\u266a Live"), (tab_discord, "Discord"), (tab_audio, "Audio devices"),
                            (tab_tune, "Reactions & hearing")):
             tab.columnconfigure(0, weight=1)
             nb.add(tab, text=label)
@@ -328,13 +305,15 @@ class ChapinatorApp:
                                           ("both", "Both")), start=1):
             ttk.Radiobutton(lis, text=txt, value=val, variable=self.source_var,
                             command=self._on_setting_change).grid(row=0, column=col, sticky="w", padx=6)
-        self.listen_btn = ttk.Button(lis, text="Start listening", style="Big.TButton",
+        self.listen_btn = ttk.Button(lis, text=self.LISTEN_TEXT[False], style="Play.TButton", width=18,
                                      command=self._toggle_listening)
         self.listen_btn.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ttk.Button(lis, text="\u266a Say it now", command=self._test_play).grid(
+            row=1, column=2, sticky="w", padx=6, pady=(8, 0))
         self.auto_var = tk.BooleanVar(value=self.settings.auto_respond)
         self.auto_check = ttk.Checkbutton(lis, text="Automatic responses", variable=self.auto_var,
                                           command=self._on_setting_change)
-        self.auto_check.grid(row=1, column=2, columnspan=2, sticky="w", pady=(8, 0))
+        self.auto_check.grid(row=1, column=3, sticky="w", padx=6, pady=(8, 0))
         row += 1
 
         # ---- triggers
@@ -354,15 +333,15 @@ class ChapinatorApp:
         nums.grid(row=1, column=0, columnspan=5, sticky="w", pady=(6, 0))
         ttk.Label(nums, text="Cooldown (s)").pack(side="left")
         self.cool_var = tk.StringVar(value=f"{self.settings.cooldown_s:g}")
-        tk.Spinbox(nums, from_=0, to=120, increment=0.5, width=6, textvariable=self.cool_var,
+        ttk.Spinbox(nums, from_=0, to=120, increment=0.5, width=6, textvariable=self.cool_var,
                    command=self._on_setting_change).pack(side="left", padx=(4, 16))
         ttk.Label(nums, text="Reaction delay (ms)").pack(side="left")
         self.delay_var = tk.StringVar(value=str(self.settings.reaction_delay_ms))
-        tk.Spinbox(nums, from_=0, to=2000, increment=50, width=6, textvariable=self.delay_var,
+        ttk.Spinbox(nums, from_=0, to=2000, increment=50, width=6, textvariable=self.delay_var,
                    command=self._on_setting_change).pack(side="left", padx=(4, 16))
         ttk.Label(nums, text="Feedback guard (ms)").pack(side="left")
         self.guard_var = tk.StringVar(value=str(self.settings.feedback_guard_ms))
-        tk.Spinbox(nums, from_=0, to=5000, increment=100, width=6, textvariable=self.guard_var,
+        ttk.Spinbox(nums, from_=0, to=5000, increment=100, width=6, textvariable=self.guard_var,
                    command=self._on_setting_change).pack(side="left", padx=(4, 0))
         for var in (self.cool_var, self.delay_var, self.guard_var):
             var.trace_add("write", lambda *_: self._on_setting_change())
@@ -401,7 +380,7 @@ class ChapinatorApp:
         hints.bind("<FocusOut>", lambda _e: self._on_hints_change())
         hints.bind("<Return>", lambda _e: self._on_hints_change())
         ttk.Label(hear, text="e.g. friends' names, games, servers: Jax, Minecraft, Valorant",
-                  foreground="#666").grid(row=5, column=1, sticky="w", padx=6)
+                  foreground=T.DIM).grid(row=5, column=1, sticky="w", padx=6)
         ttk.Label(hear, text="Live listener").grid(row=0, column=0, sticky="w")
         self._model_labels = {label: key for key, (_n, label) in SPEECH_MODELS.items()}
         self.model_var = tk.StringVar(value=SPEECH_MODELS[self.settings.speech_model][1])
@@ -434,7 +413,7 @@ class ChapinatorApp:
         voice_combo.grid(row=0, column=1, columnspan=3, sticky="ew", padx=6)
         voice_combo.bind("<<ComboboxSelected>>", lambda _e: self.select_voice(self.voice_var.get()))
         self.sound_label_var = tk.StringVar(value="loading...")
-        ttk.Label(snd, textvariable=self.sound_label_var, foreground="#555").grid(
+        ttk.Label(snd, textvariable=self.sound_label_var, foreground=T.DIM).grid(
             row=3, column=0, columnspan=4, sticky="w", pady=(4, 0))
         ttk.Label(snd, text="Volume").grid(row=1, column=0, sticky="w", pady=(6, 0))
         self.vol_var = tk.DoubleVar(value=self.settings.response_volume)
@@ -442,10 +421,8 @@ class ChapinatorApp:
                   command=lambda _v: self._on_setting_change()).grid(row=1, column=1, sticky="ew", padx=6, pady=(6, 0))
         self.vol_label = ttk.Label(snd, width=6)
         self.vol_label.grid(row=1, column=2, sticky="w", pady=(6, 0))
-        tests = ttk.Frame(snd)
-        tests.grid(row=2, column=0, columnspan=4, sticky="w", pady=(6, 0))
-        ttk.Button(tests, text="Test (send to Discord)", command=self._test_play).pack(side="left")
-        ttk.Button(tests, text="Preview on my speakers", command=self._preview).pack(side="left", padx=6)
+        ttk.Button(snd, text="Preview on my speakers", command=self._preview).grid(
+            row=1, column=3, sticky="e", pady=(6, 0))
         row += 1
 
         # ---- hotkeys
@@ -476,37 +453,38 @@ class ChapinatorApp:
         bot.columnconfigure(1, weight=1)
         self.bot_status_var = tk.StringVar(value=self.core.bot.text)
         self.bot_status = tk.Label(bot, textvariable=self.bot_status_var, anchor="w", justify="left",
-                                   wraplength=740, font=("Segoe UI", 9, "bold"))
+                                   wraplength=740, font=(T.MONO, 9, "bold"), bg=T.LCD_BG, fg=T.DIM, padx=8, pady=5,
+                                   highlightthickness=1, highlightbackground="#2a3140")
         self.bot_status.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
-        ttk.Label(bot, text="1.", font=("Segoe UI", 9, "bold")).grid(row=1, column=0, sticky="nw")
+        ttk.Label(bot, text="1.", font=(T.UI, 9, "bold")).grid(row=1, column=0, sticky="nw")
         step1 = ttk.Frame(bot)
         step1.grid(row=1, column=1, columnspan=2, sticky="ew")
         ttk.Button(step1, text="Open Discord Developer Portal", command=self._open_portal).pack(anchor="w")
-        ttk.Label(step1, wraplength=700, justify="left", foreground="#444",
+        ttk.Label(step1, wraplength=700, justify="left", foreground=T.DIM,
                   text="Click 'New Application', name it (e.g. Chapinator), open 'Bot', click 'Reset Token' "
                        "and copy the token. Tip: under 'Installation' set Install Link to None, then turn off "
                        "'Public Bot' on the Bot page so only you can add it.").pack(anchor="w", pady=(2, 6))
-        ttk.Label(bot, text="2.", font=("Segoe UI", 9, "bold")).grid(row=2, column=0, sticky="w")
+        ttk.Label(bot, text="2.", font=(T.UI, 9, "bold")).grid(row=2, column=0, sticky="w")
         self.token_var = tk.StringVar()
         token_entry = ttk.Entry(bot, textvariable=self.token_var, show="\u2022")
         token_entry.grid(row=2, column=1, sticky="ew", padx=(0, 6))
         token_entry.bind("<Return>", lambda _e: self._save_bot_token())
         self.save_token_btn = ttk.Button(bot, text="Save token", command=self._save_bot_token)
         self.save_token_btn.grid(row=2, column=2, sticky="w")
-        self.token_hint = ttk.Label(bot, foreground="#555",
+        self.token_hint = ttk.Label(bot, foreground=T.DIM,
                                     text=("A token is saved (encrypted for your Windows account). Paste a new "
                                           "one to replace it." if self.settings.bot_token_protected
                                           else "Paste the bot token here. It is stored encrypted for your "
                                                "Windows account."))
         self.token_hint.grid(row=3, column=1, columnspan=2, sticky="w", pady=(2, 6))
-        ttk.Label(bot, text="3.", font=("Segoe UI", 9, "bold")).grid(row=4, column=0, sticky="w")
+        ttk.Label(bot, text="3.", font=(T.UI, 9, "bold")).grid(row=4, column=0, sticky="w")
         self.invite_btn = ttk.Button(bot, text="Invite the bot to my server", command=self._invite_bot,
                                      state="normal" if self.settings.bot_app_id else "disabled")
         self.invite_btn.grid(row=4, column=1, sticky="w")
-        ttk.Label(bot, text="4.", font=("Segoe UI", 9, "bold")).grid(row=5, column=0, sticky="w", pady=(6, 0))
+        ttk.Label(bot, text="4.", font=(T.UI, 9, "bold")).grid(row=5, column=0, sticky="w", pady=(6, 0))
         ttk.Label(bot, text="Join a voice channel in that server. The bot follows you in and out automatically.",
                   wraplength=700).grid(row=5, column=1, columnspan=2, sticky="w", pady=(6, 0))
-        ttk.Label(bot, foreground="#666", wraplength=740, justify="left",
+        ttk.Label(bot, foreground=T.DIM, wraplength=740, justify="left",
                   text="Bots can join server voice channels, not DMs or group calls. The bot joins deafened, "
                        "so it can't hear the call; Chapinator still listens on this PC. It's a separate bot, "
                        "not your account: your own password and account token are never needed.").grid(
@@ -518,19 +496,22 @@ class ChapinatorApp:
         tr.columnconfigure(0, weight=1)
         tr.rowconfigure(1, weight=1)
         self.partial_var = tk.StringVar(value="")
-        ttk.Label(tr, textvariable=self.partial_var, foreground="#555").grid(row=0, column=0, sticky="w")
+        ttk.Label(tr, textvariable=self.partial_var, foreground=T.DIM).grid(row=0, column=0, sticky="w")
         ttk.Button(tr, text="Clear", command=self._clear_transcript).grid(row=0, column=1, sticky="e")
-        self.text = tk.Text(tr, height=12, wrap="word", state="disabled", font=("Consolas", 9))
+        self.text = tk.Text(tr, height=12, wrap="word", state="disabled")
+        T.style_playlist(self.text)
         self.text.grid(row=1, column=0, columnspan=2, sticky="nsew")
         scroll = ttk.Scrollbar(tr, orient="vertical", command=self.text.yview)
         scroll.grid(row=1, column=2, sticky="ns")
         self.text.configure(yscrollcommand=scroll.set)
-        self.text.tag_configure("played", foreground="#1b7f2e", font=("Consolas", 9, "bold"))
-        self.text.tag_configure("skip", foreground="#9a6a00")
-        self.text.tag_configure("quiet", foreground="#777")
-        self.text.tag_configure("info", foreground="#1e6fd9")
-        self.text.tag_configure("error", foreground="#c62828")
         self._update_labels()
+        T.dark_titlebar(self.root)
+
+    LISTEN_TEXT = {False: "\u25ba  Start listening", True: "\u25a0  Stop listening"}
+
+    def _listen_look(self, listening: bool) -> None:
+        self.listen_btn.configure(text=self.LISTEN_TEXT[listening],
+                                  style="Stop.TButton" if listening else "Play.TButton")
 
     # ============================================================ settings
     @staticmethod
@@ -652,7 +633,7 @@ class ChapinatorApp:
             return
         if self.core.listening:
             self.core.stop_listening()
-            self.listen_btn.configure(text="Start listening")
+            self._listen_look(False)
             self._partials = {"mic": "", "discord": ""}
             self.partial_var.set("")
             return
@@ -728,14 +709,14 @@ class ChapinatorApp:
         save_settings(s, self.config_path)
 
     # ---- Discord tab ---------------------------------------------------------
-    BOT_COLORS = {"in_call": "#1b7f2e", "online": "#9a6a00", "connecting": "#1e6fd9",
-                  "error": "#c62828", "off": "#666666"}
+    BOT_COLORS = {"in_call": T.GOOD, "online": T.WARN, "connecting": T.INFO,
+                  "error": T.BAD, "off": T.DIM}
 
     def _show_bot_status(self, state: str, text: str) -> None:
         if self.settings.output_mode != "bot" and state == "off":
             text = "Chap bot is off (you're using microphone mode)."
         self.bot_status_var.set(text)
-        self.bot_status.configure(fg=self.BOT_COLORS.get(state, "#333333"))
+        self.bot_status.configure(fg=self.BOT_COLORS.get(state, T.DIM))
         if state in ("in_call", "error"):
             self._log_line(text, "info" if state == "in_call" else "error")
 
@@ -770,7 +751,7 @@ class ChapinatorApp:
         if not token:
             return
         self.save_token_btn.configure(state="disabled")
-        self.token_hint.configure(text="Checking the token with Discord...", foreground="#1e6fd9")
+        self.token_hint.configure(text="Checking the token with Discord...", foreground=T.INFO)
 
         def work() -> None:
             from discord_bot import check_token
@@ -786,7 +767,7 @@ class ChapinatorApp:
     def _bot_token_result(self, ok: bool, p: dict) -> None:
         self.save_token_btn.configure(state="normal")
         if not ok:
-            self.token_hint.configure(text=p["text"], foreground="#c62828")
+            self.token_hint.configure(text=p["text"], foreground=T.BAD)
             return
         self.core.set_bot_token(p["token"], p["app_id"])
         p["token"] = ""
@@ -795,7 +776,7 @@ class ChapinatorApp:
         msg = f"Saved: bot '{p['name']}'. Next, invite it to your server."
         if p["public"]:
             msg += " (It's set to Public Bot: turn that off in the portal so others can't add it.)"
-        self.token_hint.configure(text=msg, foreground="#1b7f2e")
+        self.token_hint.configure(text=msg, foreground=T.GOOD)
         self.invite_btn.configure(state="normal")
         if self.settings.output_mode != "bot":
             self.mode_var.set("bot")
@@ -934,13 +915,13 @@ class ChapinatorApp:
             self._busy = False
             self.listen_btn.configure(state="normal")
             if p["ok"]:
-                self.listen_btn.configure(text="Stop listening")
+                self._listen_look(True)
                 key = self.core.whisper.key
                 how = ("Whisper " + key.split("-", 1)[1] + ".en transcribes each finished line"
                        if key else "live listener only")
                 self._log_line(f"Listening to: {self.settings.listen_source} ({how})", "info")
             else:
-                self.listen_btn.configure(text="Start listening")
+                self._listen_look(False)
                 messagebox.showerror("Start listening", p["error"])
         elif kind == "bot_token_ok":
             self._bot_token_result(True, p)
@@ -978,14 +959,19 @@ class ChapinatorApp:
             else:
                 color, text = "green", "Listening"
         self.status_var.set(text)
-        self.dot.itemconfigure(self.dot_item, fill=COLORS[color])
-        self.auto_status_var.set(
-            f"Auto: {'ON' if self.settings.auto_respond else 'OFF'} ({self.settings.hotkey_toggle})")
-        for key, meter in (("mic", self.mic_meter), ("discord", self.cap_meter)):
+        auto = f"AUTO {'ON' if self.settings.auto_respond else 'OFF'} [{self.settings.hotkey_toggle.upper()}]"
+        self.auto_status_var.set(auto)
+        route = "VIA CHAP BOT" if self.settings.output_mode == "bot" else "VIA MIC (VB-CABLE)"
+        left = self.core.cooldown_remaining(now) if eng.running else 0.0
+        tags = f"{auto}  \u2022  {route}" + (f"  \u2022  CD {left:.1f}s" if left > 0 else "")
+        self.header.set_status(text, color, tags)
+        levels = {}
+        for key in ("mic", "discord"):
             rms = eng.levels.get(key, 0.0)
             db = 20 * math.log10(rms + 1e-9)
-            meter["value"] = max(0.0, min(100.0, (db + 60.0) * (100.0 / 60.0)))
+            levels[key] = max(0.0, min(1.0, (db + 60.0) / 60.0))
             eng.levels[key] = rms * 0.5  # decay when a device goes quiet
+        self.header.set_levels(levels["mic"], levels["discord"], eng.running and eng.is_playing())
         self.root.after(250, self._tick_status)
 
     # ========================================================== transcript

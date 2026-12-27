@@ -13,6 +13,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import TYPE_CHECKING
 
+import theme as T
 import vbcable
 from config import save_settings
 from model_manager import SPEECH_MODELS, ensure_model, find_model, model_name_for
@@ -58,15 +59,15 @@ class SetupWizard(tk.Toplevel):
         self.start_now = tk.BooleanVar(value=True)
         self.told_people = tk.BooleanVar(value=False)
 
-        self.header = ttk.Label(self, font=("Segoe UI", 13, "bold"), padding=(16, 12, 16, 4))
+        T.apply(self)
+        self.configure(bg=T.BG)
+        self.header = ttk.Label(self, style="WizHeader.TLabel", padding=(16, 12, 16, 2))
         self.header.pack(fill="x")
-        self.step = ttk.Label(self, foreground="#666", padding=(16, 0, 16, 8))
+        self.step = ttk.Label(self, style="WizStep.TLabel", padding=(17, 0, 16, 8))
         self.step.pack(fill="x")
-        ttk.Separator(self).pack(fill="x")
         self.body = ttk.Frame(self, padding=16)
-        self.body.pack(fill="both", expand=True)
-        ttk.Separator(self).pack(fill="x")
-        foot = ttk.Frame(self, padding=10)
+        self.body.pack(fill="both", expand=True, padx=10)
+        foot = ttk.Frame(self, padding=10, style="Window.TFrame")
         foot.pack(fill="x")
         self.back_btn = ttk.Button(foot, text="< Back", command=self._back)
         self.back_btn.pack(side="left")
@@ -74,6 +75,7 @@ class SetupWizard(tk.Toplevel):
         self.next_btn.pack(side="right")
         self.after(100, self._poll)
         self._show(0)
+        T.dark_titlebar(self)
         self.grab_set()
         self.focus_force()
 
@@ -140,17 +142,16 @@ class SetupWizard(tk.Toplevel):
     # ------------------------------------------------------------ 0 welcome
     def _page_0(self) -> None:
         self._text("I Suppose Chapinator listens to your Discord call and plays a deadpan "
-                   "\"I suppose, chap.\" into your microphone when it fits.")
+                   "\"I suppose, chap.\" into the call when it fits.")
         self._text("This setup takes about two minutes. It will:\n"
-                   "  1. check for the free virtual audio cable that carries sound into Discord,\n"
+                   "  1. choose how the phrase gets into Discord (Chap bot or your microphone),\n"
                    "  2. pick your microphone and headphones,\n"
                    "  3. get the offline speech model,\n"
                    "  4. let you hear the phrase, and\n"
-                   "  5. show the three Discord settings to change.")
-        box = tk.Label(self.body, bg="#fff4cc", fg="#5a4500", wraplength=600, justify="left",
-                       padx=10, pady=8, font=("Segoe UI", 9, "bold"),
-                       text="Please tell everyone in your calls that this app listens to the conversation. "
-                            "Speech is processed on this PC only; nothing is recorded or saved.")
+                   "  5. show what to do in Discord.")
+        box = T.ticker(self.body, "Please tell everyone in your calls that this app listens to the "
+                                  "conversation. Speech is processed on this PC only; nothing is recorded "
+                                  "or saved.", wraplength=600)
         box.pack(anchor="w", fill="x", pady=(8, 0))
 
     # -------------------------------------------------------------- 1 cable
@@ -165,7 +166,7 @@ class SetupWizard(tk.Toplevel):
                 value=self.settings.output_mode if self.settings.wizard_done else "bot")
             self.settings.output_mode = self.mode_choice.get()
             self.app.mode_var.set(self.settings.output_mode)
-        self._text("How should \"I suppose, chap.\" get into your Discord call?", font=("Segoe UI", 10, "bold"))
+        self._text("How should \"I suppose, chap.\" get into your Discord call?", font=(T.UI, 10, "bold"))
         ttk.Radiobutton(self.body, value="bot", variable=self.mode_choice, command=self._mode_changed,
                         text="Chap bot (recommended): a bot joins your voice channel and says it.\n"
                              "No driver, no restart, no Discord settings to change.").pack(anchor="w")
@@ -188,32 +189,33 @@ class SetupWizard(tk.Toplevel):
         self._show(1)
 
     def _page_1_bot(self) -> None:
-        self.wiz_bot_status = tk.Label(self.body, anchor="w", justify="left", wraplength=620,
-                                       font=("Segoe UI", 9, "bold"))
+        self.wiz_bot_status = tk.Label(self.body, anchor="w", justify="left", wraplength=600,
+                                       font=(T.MONO, 9, "bold"), bg=T.LCD_BG, fg=T.DIM, padx=8, pady=5,
+                                       highlightthickness=1, highlightbackground="#2a3140")
         self.wiz_bot_status.pack(anchor="w", fill="x", pady=(0, 6))
         steps = ttk.Frame(self.body)
         steps.pack(fill="x")
         steps.columnconfigure(1, weight=1)
-        ttk.Label(steps, text="1.", font=("Segoe UI", 9, "bold")).grid(row=0, column=0, sticky="nw")
+        ttk.Label(steps, text="1.", font=(T.UI, 9, "bold")).grid(row=0, column=0, sticky="nw")
         ttk.Button(steps, text="Open Discord Developer Portal", command=self.app._open_portal).grid(
             row=0, column=1, sticky="w")
-        ttk.Label(steps, wraplength=580, justify="left", foreground="#444",
+        ttk.Label(steps, wraplength=580, justify="left", foreground=T.DIM,
                   text="'New Application' > name it > 'Bot' > 'Reset Token' > copy the token.").grid(
             row=1, column=1, columnspan=2, sticky="w", pady=(2, 8))
-        ttk.Label(steps, text="2.", font=("Segoe UI", 9, "bold")).grid(row=2, column=0, sticky="w")
+        ttk.Label(steps, text="2.", font=(T.UI, 9, "bold")).grid(row=2, column=0, sticky="w")
         self.wiz_token = tk.StringVar()
         entry = ttk.Entry(steps, textvariable=self.wiz_token, show="\u2022")
         entry.grid(row=2, column=1, sticky="ew", padx=(0, 6))
         ttk.Button(steps, text="Save token", command=self._wiz_save_token).grid(row=2, column=2)
         self.wiz_token_hint = ttk.Label(steps, wraplength=580, justify="left")
         self.wiz_token_hint.grid(row=3, column=1, columnspan=2, sticky="w", pady=(2, 8))
-        ttk.Label(steps, text="3.", font=("Segoe UI", 9, "bold")).grid(row=4, column=0, sticky="w")
+        ttk.Label(steps, text="3.", font=(T.UI, 9, "bold")).grid(row=4, column=0, sticky="w")
         self.wiz_invite = ttk.Button(steps, text="Invite the bot to my server", command=self.app._invite_bot)
         self.wiz_invite.grid(row=4, column=1, sticky="w")
-        ttk.Label(steps, text="4.", font=("Segoe UI", 9, "bold")).grid(row=5, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(steps, text="4.", font=(T.UI, 9, "bold")).grid(row=5, column=0, sticky="w", pady=(8, 0))
         ttk.Label(steps, wraplength=580, text="Join a voice channel in that server: the bot follows you.").grid(
             row=5, column=1, columnspan=2, sticky="w", pady=(8, 0))
-        ttk.Label(self.body, foreground="#666", wraplength=620, justify="left",
+        ttk.Label(self.body, foreground=T.DIM, wraplength=620, justify="left",
                   text="It's a separate bot, not your account. Bots can't join DMs or group calls.").pack(
             anchor="w", side="bottom")
         self._poll_bot_page()
@@ -240,25 +242,25 @@ class SetupWizard(tk.Toplevel):
         try:
             self._scan()
         except Exception as exc:
-            self._text(f"Could not read audio devices: {exc}", foreground="#c62828")
+            self._text(f"Could not read audio devices: {exc}", foreground=T.BAD)
             return
         if self.cable_in and self.cable_out:
-            self._text("VB-CABLE is installed.", foreground="#1b7f2e", font=("Segoe UI", 10, "bold"))
+            self._text("VB-CABLE is installed.", foreground=T.GOOD, font=(T.UI, 10, "bold"))
             self._text(f"Chapinator sends to:  {self.cable_in}\nDiscord listens to:   {self.cable_out}")
             default = vbcable.default_playback_name(self.core.engine.pa)
             if default and vbcable.is_cable(default):
                 self._text("Problem: Windows is using the cable as your default speakers, so all your PC "
                            "sounds would go into Discord. Set your normal headphones or speakers as the "
-                           "default output.", foreground="#c62828")
+                           "default output.", foreground=T.BAD)
                 ttk.Button(self.body, text="Open Windows sound settings",
                            command=lambda: os.startfile("ms-settings:sound")).pack(anchor="w")
                 ttk.Button(self.body, text="Check again", command=lambda: self._rescan_and_show(1)).pack(
                     anchor="w", pady=(6, 0))
-            ttk.Label(self.body, text=vbcable.ATTRIBUTION, foreground="#666", wraplength=600).pack(
+            ttk.Label(self.body, text=vbcable.ATTRIBUTION, foreground=T.DIM, wraplength=600).pack(
                 anchor="w", side="bottom")
             return
 
-        self._text("VB-CABLE is not installed yet.", foreground="#c62828", font=("Segoe UI", 10, "bold"))
+        self._text("VB-CABLE is not installed yet.", foreground=T.BAD, font=(T.UI, 10, "bold"))
         self._text("Discord can only hear a microphone. VB-CABLE is a free virtual microphone: Chapinator "
                    "plays your voice plus the phrase into it, and Discord listens to it. Playing the phrase "
                    "on your speakers would not reach Discord.")
@@ -277,7 +279,7 @@ class SetupWizard(tk.Toplevel):
         self.cable_progress.pack(fill="x", pady=(0, 4))
         self.cable_status.pack(anchor="w")
         self.reboot_row = ttk.Frame(self.body)
-        ttk.Label(self.body, text=vbcable.ATTRIBUTION, foreground="#666", wraplength=600).pack(
+        ttk.Label(self.body, text=vbcable.ATTRIBUTION, foreground=T.DIM, wraplength=600).pack(
             anchor="w", side="bottom")
 
     def _rescan_and_show(self, page: int) -> None:
@@ -313,10 +315,10 @@ class SetupWizard(tk.Toplevel):
         self.install_btn.configure(state="normal")
         if not ok:
             self.cable_status.configure(text=msg + ". You can retry, or use 'Open official page'.",
-                                        foreground="#c62828")
+                                        foreground=T.BAD)
             return
         self.cable_status.configure(
-            foreground="#1b7f2e",
+            foreground=T.GOOD,
             text="The VB-Audio setup window is open. Click 'Install Driver', wait for 'installation "
                  "complete', then restart Windows. Chapinator reopens after the restart and continues here.")
         self.reboot_row.pack(anchor="w", pady=(8, 0))
@@ -355,7 +357,7 @@ class SetupWizard(tk.Toplevel):
         try:
             mics, caps, outs = self._scan()
         except Exception as exc:
-            self._text(f"Could not read audio devices: {exc}", foreground="#c62828")
+            self._text(f"Could not read audio devices: {exc}", foreground=T.BAD)
             return
         self._caps = caps
         real_mics = [d.name for d in mics if not vbcable.is_cable(d.name)]
@@ -420,12 +422,12 @@ class SetupWizard(tk.Toplevel):
             self.core.apply_settings()
             self.core.start_routing()
         except Exception as exc:
-            self.dev_status.configure(text=f"Could not start audio: {exc}", foreground="#c62828")
+            self.dev_status.configure(text=f"Could not start audio: {exc}", foreground=T.BAD)
             return False
         self.dev_status.configure(
             text="Audio is running. Speak: the bar should move."
                  + ("" if self.settings.output_mode == "bot" else " Your voice is now passed to the virtual cable."),
-            foreground="#1b7f2e")
+            foreground=T.GOOD)
         self._tick_meter()
         return True
 
@@ -452,11 +454,11 @@ class SetupWizard(tk.Toplevel):
                    "spots when someone finishes a sentence; then Whisper listens to that sentence again "
                    "and writes down exactly what was said.")
         self.transcriber_choice = tk.StringVar(value=self.settings.transcriber)
-        ttk.Label(self.body, text="Whisper (accurate transcription)", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        ttk.Label(self.body, text="Whisper (accurate transcription)", font=(T.UI, 9, "bold")).pack(anchor="w")
         for key in ("whisper-base", "whisper-small", TRANSCRIBER_OFF):
             ttk.Radiobutton(self.body, text=TRANSCRIBER_LABELS[key], value=key, variable=self.transcriber_choice,
                             command=self._model_choice_changed).pack(anchor="w")
-        ttk.Label(self.body, text="Live listener", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 0))
+        ttk.Label(self.body, text="Live listener", font=(T.UI, 9, "bold")).pack(anchor="w", pady=(8, 0))
         self.model_choice = tk.StringVar(value=self.settings.speech_model)
         for key in ("accurate", "fast"):
             ttk.Radiobutton(self.body, text=SPEECH_MODELS[key][1], value=key, variable=self.model_choice,
@@ -469,13 +471,13 @@ class SetupWizard(tk.Toplevel):
         entry.pack(side="left", fill="x", expand=True, padx=8)
         entry.bind("<FocusOut>", lambda _e: self._save_hints())
         ttk.Label(self.body, text="Friends' names and games help Whisper spell them right, e.g. Jax, Minecraft.",
-                  foreground="#666").pack(anchor="w")
+                  foreground=T.DIM).pack(anchor="w")
         found = find_model(model_name_for(self.settings), self.settings.vosk_model_path)
         whisper_ready = (self.settings.transcriber == TRANSCRIBER_OFF
                          or find_whisper_model(self.settings.transcriber) is not None)
         if found and whisper_ready:
-            self._text("The chosen speech models are ready.", foreground="#1b7f2e",
-                       font=("Segoe UI", 10, "bold"))
+            self._text("The chosen speech models are ready.", foreground=T.GOOD,
+                       font=(T.UI, 10, "bold"))
             return
         self._text("A chosen model is not on this PC yet; it downloads once (Vosk from alphacephei.com, "
                    "Whisper from Hugging Face).")
@@ -532,7 +534,7 @@ class SetupWizard(tk.Toplevel):
         self._busy = False
         if not self.winfo_exists() or self._page != 3:
             return
-        self.model_status.configure(text=msg, foreground="#1b7f2e" if ok else "#c62828")
+        self.model_status.configure(text=msg, foreground=T.GOOD if ok else T.BAD)
         if ok:
             self.model_progress.configure(value=100)
             self.model_btn.pack_forget()
@@ -606,10 +608,10 @@ class SetupWizard(tk.Toplevel):
                 ("Leaving", "When you leave the channel, the bot leaves too.")):
             row = ttk.Frame(self.body)
             row.pack(fill="x", pady=3)
-            ttk.Label(row, text=label, width=16, font=("Segoe UI", 9, "bold")).pack(side="left", anchor="n")
+            ttk.Label(row, text=label, width=16, font=(T.UI, 9, "bold")).pack(side="left", anchor="n")
             ttk.Label(row, text=value, wraplength=460, justify="left").pack(side="left")
         ttk.Button(self.body, text="Open Discord", command=self._open_discord).pack(anchor="w", pady=(10, 0))
-        self.copy_msg = ttk.Label(self.body, text="", foreground="#1b7f2e")
+        self.copy_msg = ttk.Label(self.body, text="", foreground=T.GOOD)
         self.copy_msg.pack(anchor="w", pady=(6, 0))
 
     def _page_5(self) -> None:
@@ -628,7 +630,7 @@ class SetupWizard(tk.Toplevel):
         grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
         for r, (label, value) in enumerate(rows):
-            ttk.Label(grid, text=label, font=("Segoe UI", 9, "bold")).grid(row=r, column=0, sticky="nw", pady=4)
+            ttk.Label(grid, text=label, font=(T.UI, 9, "bold")).grid(row=r, column=0, sticky="nw", pady=4)
             ttk.Label(grid, text=value, wraplength=420, justify="left").grid(row=r, column=1, sticky="w", padx=8)
             if r < 2:
                 ttk.Button(grid, text="Copy", width=6,
@@ -637,7 +639,7 @@ class SetupWizard(tk.Toplevel):
         self._text("Then click 'Let's Check' in Discord and talk: you should hear yourself. Close "
                    "Chapinator? Switch Discord's Input Device back to your normal microphone.")
         ttk.Button(self.body, text="Open Discord", command=self._open_discord).pack(anchor="w")
-        self.copy_msg = ttk.Label(self.body, text="", foreground="#1b7f2e")
+        self.copy_msg = ttk.Label(self.body, text="", foreground=T.GOOD)
         self.copy_msg.pack(anchor="w", pady=(6, 0))
 
     def _copy(self, value: str) -> None:
@@ -650,11 +652,11 @@ class SetupWizard(tk.Toplevel):
             os.startfile("discord://")
         except OSError:
             self.copy_msg.configure(text="Discord did not open. Start it from the Start menu.",
-                                    foreground="#c62828")
+                                    foreground=T.BAD)
 
     # --------------------------------------------------------------- 6 done
     def _page_6(self) -> None:
-        self._text("Setup is complete.", foreground="#1b7f2e", font=("Segoe UI", 11, "bold"))
+        self._text("Setup is complete.", foreground=T.GOOD, font=(T.UI, 11, "bold"))
         self._text(f"Shortcuts: {self.settings.hotkey_toggle} turns automatic reactions on/off, "
                    f"{self.settings.hotkey_play} plays the phrase now. Change sensitivity and cooldown "
                    "(default 5 s) in the main window. You can rerun this setup from the Setup menu.")
