@@ -6,7 +6,7 @@ set "LOG=%~dp0launcher.log"
 >"%LOG%" echo Chapinator build launcher - %DATE% %TIME%
 
 echo ==================================================================
-echo   I Suppose Chapinator 1.4.0 - SETUP/BUILD LAUNCHER
+echo   I Suppose Chapinator 1.5.0 - SETUP/BUILD LAUNCHER
 echo   This is NOT the app itself. It builds Chapinator-Setup.exe on
 echo   this PC, then offers to run it. Takes about 15-25 minutes and
 echo   downloads about 900 MB. No administrator rights are needed.

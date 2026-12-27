@@ -61,14 +61,17 @@ class SetupWizard(tk.Toplevel):
 
         T.apply(self)
         self.configure(bg=T.BG)
+        T.pane(self, flat=T.BG)
         self.header = ttk.Label(self, style="WizHeader.TLabel", padding=(16, 12, 16, 2))
         self.header.pack(fill="x")
         self.step = ttk.Label(self, style="WizStep.TLabel", padding=(17, 0, 16, 8))
         self.step.pack(fill="x")
-        self.body = ttk.Frame(self, padding=16)
-        self.body.pack(fill="both", expand=True, padx=10)
-        foot = ttk.Frame(self, padding=10, style="Window.TFrame")
-        foot.pack(fill="x")
+        self.body = ttk.Frame(self, padding=(12, 10, 12, 10))
+        self.body.pack(fill="both", expand=True, padx=18, pady=(4, 10))
+        T.card(self.body)
+        foot = ttk.Frame(self, padding=(6, 4, 6, 4))
+        foot.pack(fill="x", padx=18, pady=(4, 14))
+        T.card(foot)
         self.back_btn = ttk.Button(foot, text="< Back", command=self._back)
         self.back_btn.pack(side="left")
         self.next_btn = ttk.Button(foot, text="Next >", command=self._next)
@@ -190,8 +193,7 @@ class SetupWizard(tk.Toplevel):
 
     def _page_1_bot(self) -> None:
         self.wiz_bot_status = tk.Label(self.body, anchor="w", justify="left", wraplength=600,
-                                       font=(T.MONO, 9, "bold"), bg=T.LCD_BG, fg=T.DIM, padx=8, pady=5,
-                                       highlightthickness=1, highlightbackground=T.EDGE)
+                                       font=(T.SEMI, 9), bg=T.LCD_BG, fg=T.DIM, padx=10, pady=6)
         self.wiz_bot_status.pack(anchor="w", fill="x", pady=(0, 6))
         steps = ttk.Frame(self.body)
         steps.pack(fill="x")

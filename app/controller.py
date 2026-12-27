@@ -12,7 +12,7 @@ import time
 from typing import Callable
 
 from audio_engine import AudioEngine, Device
-from classifier import OllamaClassifier, RuleClassifier, decide, is_self_echo
+from classifier import OllamaClassifier, RuleClassifier, classify_wall, decide, is_self_echo, split_clauses
 import numpy as np
 
 import secret_store
@@ -67,6 +67,7 @@ class Chapinator:
         self._slot = LatestSlot()
         self._stop = threading.Event()
         self._last_manual_play = -1e9
+        self._tails: dict[str, tuple[str, float]] = {}   # source -> (end of a cut line, when)
         self.apply_settings()
         self._decider = threading.Thread(target=self._decision_loop, name="decider", daemon=True)
         self._decider.start()
@@ -85,6 +86,7 @@ class Chapinator:
         self.engine.monitor_enabled = s.monitor_response
         self.speech.enhance = s.asr_enhance
         self.speech.keep_audio = s.transcriber != TRANSCRIBER_OFF and self.whisper.loaded
+        self.speech.max_sentence_s = s.max_sentence_s if s.busy_call_mode else 0.0
         self.engine.monitor_volume = s.monitor_volume
         if s.classifier == "ollama":
             self.classifier = OllamaClassifier(s.ollama_url, s.ollama_model, s.ollama_timeout_s, self.rules)
@@ -280,6 +282,7 @@ class Chapinator:
             "confidence": utt.confidence,
             "engine": utt.engine,
             "quick_text": utt.quick_text,
+            "cut": utt.cut,
         })
 
     # -------------------------------------------------------- decision loop
@@ -347,8 +350,10 @@ class Chapinator:
             self._report(utt, False, "every word was unclear", "ignored: unclear speech")
             return
 
-        verdict = self.classifier.classify(utt.text)
+        verdict = self._classify(utt)
         fire, why = decide(verdict, s.sensitivity, self._rng)
+        if verdict.clause and verdict.clause != utt.text:
+            why += f' in "{verdict.clause}"'
         if not fire:
             self._report(utt, False, why, "no reaction", verdict.reasons)
             return
@@ -367,8 +372,12 @@ class Chapinator:
             if now > deadline:
                 self._report(utt, True, why, f"discarded: stale ({now - utt.end:.1f} s old)", verdict.reasons)
                 return
-            if now >= earliest and not self.speech.anyone_mid_speech(now):
-                break
+            if now >= earliest:
+                if not self.speech.anyone_mid_speech(now):
+                    break
+                # Busy call: people talk over each other, so a quiet gap may never come.
+                if s.busy_call_mode and now >= earliest + s.talk_over_wait_s:
+                    break
             time.sleep(0.03)
 
         if self.engine.is_playing():
@@ -378,6 +387,21 @@ class Chapinator:
         delay = time.monotonic() - utt.end
         outcome = f"PLAYED after {delay:.2f} s" if ok else f"failed: {msg}"
         self._report(utt, True, why, outcome, verdict.reasons)
+
+    def _classify(self, utt: Utterance):
+        """Whole line normally; in busy-call mode every thought in a run-on line is scored."""
+        s = self.settings
+        lead_in = ""
+        tail = self._tails.pop(utt.source, None)
+        if utt.continued and tail and utt.start - tail[1] < 3.0:
+            lead_in = tail[0]
+        if utt.cut:
+            parts = split_clauses(utt.text)
+            if parts:
+                self._tails[utt.source] = (" ".join(parts[-1].split()[-6:]), utt.end)
+        if s.busy_call_mode and self.classifier is self.rules:
+            return classify_wall(self.rules, utt.text, lead_in)
+        return self.classifier.classify(utt.text)
 
     # ------------------------------------------------------------- shutdown
     def shutdown(self) -> None:

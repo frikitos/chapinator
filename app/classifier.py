@@ -42,6 +42,7 @@ class Verdict:
     info_question: bool = False    # wh-question asking for specific info
     words: int = 0
     backend: str = "rules"
+    clause: str = ""               # busy-call mode: the part of a run-on line that scored best
 
 
 def normalize(text: str) -> str:
@@ -63,7 +64,8 @@ def is_self_echo(text: str) -> bool:
 # --------------------------------------------------------------------------
 # Rule lexicons
 # --------------------------------------------------------------------------
-_LEAD = r"^(?:(?:so|and|but|okay|ok|hey|yo|oi|um|uh|like|well|wait|bro|mate|dude|guys|chap|lads|man|right)\s+)*"
+_LEAD = (r"^(?:(?:so|and|but|okay|ok|hey|yo|oi|um|uh|like|well|wait|bro|mate|dude|guys|chap|lads|man|right|"
+         r"yeah|yes|no|nah|oh|also|anyway|then|bruh|lol|alright)\s+)*")
 _AUX = (r"(?:are|is|am|was|were|do|does|did|can|could|will|would|should|shall|have|has|had|may|"
         r"might|must|won't|wouldn't|can't|couldn't|shouldn't|isn't|aren't|wasn't|weren't|don't|"
         r"doesn't|didn't|haven't|hasn't|ain't)")
@@ -323,6 +325,102 @@ class OllamaClassifier:
             words=rules.words,
             backend="ollama",
         )
+
+
+# --------------------------------------------------------------------------
+# Busy calls: run-on lines where people talk over each other
+# --------------------------------------------------------------------------
+_AUX_WORDS = set(_AUX[3:-1].split("|"))
+_SUBJ_WORDS = set(_SUBJ[3:-1].split("|"))
+_WH_WORDS = {"what", "when", "where", "who", "why", "how", "which", "whose"}
+_STARTER_WORDS = {"let's", "lets", "shall", "fancy", "wanna", "anyone", "anybody", "who's", "hear", "unpopular",
+                  "hot", "imagine", "bet", "i", "we", "you"}
+_TAG_CUT = re.compile(r"\b(?:right|innit|isn't it|aren't you|aren't we|don't you think|wouldn't you say|eh|"
+                      r"amirite|am i right|yes or no)$")
+
+
+def _starts_clause(word: str, nxt: str, nxt2: str) -> bool:
+    """Does a new thought (likely another speaker's) start at `word`?"""
+    if word in _AUX_WORDS and nxt in _SUBJ_WORDS:
+        return True                                    # "... are you getting on"
+    if word in _WH_WORDS and (nxt in _AUX_WORDS or nxt.endswith("'s") or nxt in _SUBJ_WORDS):
+        return True                                    # "... what are we doing"
+    if word in ("what's", "where's", "who's", "how's", "when's", "why's"):
+        return True                                    # "... what's the server called"
+    if word in ("let's", "lets", "shall", "fancy", "wanna", "anyone", "anybody"):
+        return True                                    # "... let's go", "... anyone up for"
+    if word == "hear" and nxt == "me" and nxt2 == "out":
+        return True
+    if word in ("i", "we") and nxt in ("reckon", "bet", "think", "could", "should", "swear"):
+        return True                                    # "... i reckon i could beat"
+    if word in ("you", "ya", "u") and (nxt.endswith("ing") or nxt in ("wanna", "gonna", "down", "fancy", "keen")):
+        return True                                    # "... you coming tonight"
+    return False
+
+
+def split_clauses(text: str, min_words: int = 3) -> list[str]:
+    """Split a run-on transcript into separate thoughts.
+
+    Whisper's punctuation is used first. Long unpunctuated stretches (the live listener writes
+    none, and overlapping speakers blur sentences together) are cut where a new question or
+    claim plausibly begins, and after tag questions such as "..., right".
+    """
+    out: list[str] = []
+    for sentence in re.split(r"(?<=[.?!])\s+", text.strip()):
+        words = sentence.split()
+        if not words:
+            continue
+        if len(words) <= 2 * min_words:
+            out.append(sentence)
+            continue
+        norm = [normalize(w) for w in words]
+        cur: list[str] = []
+        for i, w in enumerate(words):
+            nxt = norm[i + 1] if i + 1 < len(words) else ""
+            nxt2 = norm[i + 2] if i + 2 < len(words) else ""
+            if len(cur) >= min_words and len(words) - i >= 2 and _starts_clause(norm[i], nxt, nxt2):
+                out.append(" ".join(cur))
+                cur = []
+            cur.append(w)
+            if (len(cur) >= 4 and len(words) - i - 1 >= min_words
+                    and _TAG_CUT.search(normalize(" ".join(cur)))):
+                out.append(" ".join(cur))
+                cur = []
+        if cur:
+            if out and len(cur) < 2 and not re.search(r"[.?!]$", out[-1]):
+                out[-1] += " " + " ".join(cur)
+            else:
+                out.append(" ".join(cur))
+    return [c.strip(" ,;") for c in out if normalize(c)]
+
+
+def classify_wall(classifier, text: str, lead_in: str = "") -> Verdict:
+    """Score every thought in a run-on line and keep the best one.
+
+    `lead_in` is the end of the previous chunk when a long stretch of talk was cut in two,
+    so a question spoken across the cut is still recognised.
+    """
+    if RE_SERIOUS.search(normalize(text)):
+        return classifier.classify(text)               # the serious-topic guard covers the whole line
+    clauses = split_clauses(text)
+    candidates = list(clauses)
+    if lead_in and clauses:
+        candidates.append(lead_in.strip() + " " + clauses[0])
+    if len(candidates) <= 1:
+        return classifier.classify(text)
+    best: Verdict | None = None
+    for c in candidates:
+        v = classifier.classify(c)
+        if v.blocked:
+            continue
+        if best is None or v.score > best.score:
+            best = v
+    if best is None:
+        return classifier.classify(text)
+    best.clause = best.text
+    best.reasons.insert(0, f"checked {len(candidates)} parts of a run-on line")
+    best.text = text
+    return best
 
 
 def threshold_for(sensitivity: int) -> float:

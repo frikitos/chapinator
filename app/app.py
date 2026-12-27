@@ -32,7 +32,7 @@ AUTO_HEADSET = "(auto - where Discord plays)"
 VOICE_WINDOWS = "Windows built-in voice (robotic)"
 VOICE_FILE = "My own recording..."
 TRANSCRIPT_MAX_LINES = 300
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 
 
 class Hotkeys:
@@ -217,37 +217,39 @@ class ChapinatorApp:
         self.status_var = tk.StringVar(value="Starting...")
         self.auto_status_var = tk.StringVar()
 
-        outer = ttk.Frame(self.root, padding=(10, 8, 10, 10), style="Window.TFrame")
-        outer.pack(fill="both", expand=True)
+        outer = ttk.Frame(self.root, padding=(4, 0, 4, 2), style="Window.TFrame")
         outer.columnconfigure(0, weight=1)
-        row = 0
+        outer.rowconfigure(0, weight=1)
+        T.pane(outer)
+        row = 1
 
-        banner = T.ticker(outer, "Heads-up: tell everyone in the call that this app is listening. "
-                                 "Speech stays on this PC; nothing is recorded or saved.")
-        banner.grid(row=row, column=0, sticky="ew")
-        row += 1
-
-        # ---- tabs keep the window short enough for laptop screens
+        # ---- tabs keep the window short enough for laptop screens (glass tab bar drives them)
         nb = ttk.Notebook(outer)
-        nb.grid(row=row, column=0, sticky="nsew", pady=(6, 0))
-        outer.rowconfigure(row, weight=1)
-        tab_live = ttk.Frame(nb, padding=6, style="Window.TFrame")
-        tab_audio = ttk.Frame(nb, padding=6, style="Window.TFrame")
-        tab_tune = ttk.Frame(nb, padding=6, style="Window.TFrame")
-        tab_discord = ttk.Frame(nb, padding=6, style="Window.TFrame")
-        for tab, label in ((tab_live, "\u266a Live"), (tab_discord, "Discord"), (tab_audio, "Audio devices"),
-                           (tab_tune, "Reactions & hearing")):
+        nb.grid(row=0, column=0, sticky="nsew")
+        tab_live = ttk.Frame(nb, padding=(18, 12, 18, 14), style="Window.TFrame")
+        tab_audio = ttk.Frame(nb, padding=(18, 12, 18, 14), style="Window.TFrame")
+        tab_tune = ttk.Frame(nb, padding=(18, 12, 18, 14), style="Window.TFrame")
+        tab_discord = ttk.Frame(nb, padding=(18, 12, 18, 14), style="Window.TFrame")
+        labels = ["\u266a Live", "Discord", "Audio devices", "Reactions & hearing"]
+        for tab, label in zip((tab_live, tab_discord, tab_audio, tab_tune), labels):
             tab.columnconfigure(0, weight=1)
+            T.pane(tab)
             nb.add(tab, text=label)
         self.notebook = nb
+        self.tabbar = T.GlassTabs(self.root, nb, labels,
+                                  "Heads-up: tell everyone in the call that this app is listening. "
+                                  "Speech stays on this PC; nothing is recorded or saved.")
+        self.tabbar.pack(fill="x")
+        outer.pack(fill="both", expand=True)
         tab_rows = {tab_live: 0, tab_audio: 0, tab_tune: 0, tab_discord: 0}
 
         def place(frame, tab, grow=False):
             r = tab_rows[tab]
-            frame.grid(row=r, column=0, sticky="nsew" if grow else "ew", pady=(0 if r == 0 else 8, 0))
+            frame.grid(row=r, column=0, sticky="nsew" if grow else "ew", pady=(0 if r == 0 else 24, 0))
             if grow:
                 tab.rowconfigure(r, weight=1)
             tab_rows[tab] = r + 1
+            T.card(frame)
 
         # ---- devices
         dev = ttk.LabelFrame(tab_audio, text="Audio devices", padding=8)
@@ -400,6 +402,11 @@ class ChapinatorApp:
                   command=lambda _v: self._on_setting_change()).grid(row=0, column=1, sticky="ew", padx=6)
         self.conf_label = ttk.Label(conf_row, width=16)
         self.conf_label.grid(row=0, column=2, sticky="w")
+        self.busy_var = tk.BooleanVar(value=self.settings.busy_call_mode)
+        ttk.Checkbutton(hear, text="Busy-call mode: when people talk over each other, hear it in chunks and "
+                                   "find questions anywhere in the pile-up", variable=self.busy_var,
+                        command=self._on_setting_change).grid(row=6, column=0, columnspan=2, sticky="w",
+                                                              pady=(6, 0))
         row += 1
 
         # ---- sound
@@ -453,8 +460,7 @@ class ChapinatorApp:
         bot.columnconfigure(1, weight=1)
         self.bot_status_var = tk.StringVar(value=self.core.bot.text)
         self.bot_status = tk.Label(bot, textvariable=self.bot_status_var, anchor="w", justify="left",
-                                   wraplength=740, font=(T.MONO, 9, "bold"), bg=T.LCD_BG, fg=T.DIM, padx=8, pady=5,
-                                   highlightthickness=1, highlightbackground=T.EDGE)
+                                   wraplength=740, font=(T.SEMI, 9), bg=T.LCD_BG, fg=T.DIM, padx=10, pady=6)
         self.bot_status.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
         ttk.Label(bot, text="1.", font=(T.UI, 9, "bold")).grid(row=1, column=0, sticky="nw")
         step1 = ttk.Frame(bot)
@@ -533,6 +539,7 @@ class ChapinatorApp:
         s.feedback_guard_ms = int(self._num(self.guard_var, s.feedback_guard_ms))
         s.response_volume = round(float(self.vol_var.get()), 2)
         s.asr_enhance = bool(self.enhance_var.get())
+        s.busy_call_mode = bool(self.busy_var.get())
         s.min_confidence = round(float(self.conf_var.get()), 2)
         s.monitor_response = bool(self.mon_var.get())
         s.monitor_volume = round(float(self.mon_vol_var.get()), 2)
@@ -991,7 +998,8 @@ class ChapinatorApp:
         outcome = p["outcome"]
         tag = "played" if outcome.startswith("PLAYED") else ("skip" if p["fired"] else "quiet")
         engine = p.get("engine") or "live listener"
-        self._append(f"[{p['clock']}] {p['source']:>7}: \"{p['text']}\"  [{engine}]", tag)
+        more = " \u2026" if p.get("cut") else ""
+        self._append(f"[{p['clock']}] {p['source']:>7}: \"{p['text']}\"{more}  [{engine}]", tag)
         quick = p.get("quick_text") or ""
         if quick and quick.lower().strip(" .?!,") != p["text"].lower().strip(" .?!,"):
             self._append(f"           (quick listener heard: \"{quick}\")", "quiet")

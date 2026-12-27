@@ -54,6 +54,9 @@ class Settings:
     transcriber: str = "whisper-base"    # "whisper-base" | "whisper-small" | "off"
     word_hints: str = ""                 # names and game words Whisper should expect
     min_confidence: float = 0.45         # ignore lines the recognizer was unsure about
+    busy_call_mode: bool = True          # overlapping talk: cut run-on speech, find questions anywhere
+    max_sentence_s: float = 7.0          # busy-call mode: force a cut after this much non-stop talk
+    talk_over_wait_s: float = 0.8        # busy-call mode: wait this long for a gap, then play anyway
     vosk_model: str = "vosk-model-small-en-us-0.15"   # legacy; custom names still honoured
     vosk_model_path: str = ""
 
@@ -88,6 +91,8 @@ class Settings:
         self.cooldown_s = _clamp(self.cooldown_s, 0.0, 120.0)
         self.reaction_delay_ms = int(_clamp(self.reaction_delay_ms, 0, 2000))
         self.max_reaction_age_s = _clamp(self.max_reaction_age_s, 0.5, 10.0)
+        self.max_sentence_s = _clamp(self.max_sentence_s, 3.0, 20.0)
+        self.talk_over_wait_s = _clamp(self.talk_over_wait_s, 0.0, 3.0)
         self.feedback_guard_ms = int(_clamp(self.feedback_guard_ms, 0, 5000))
         self.ollama_timeout_s = _clamp(self.ollama_timeout_s, 0.3, 15.0)
         self.response_volume = _clamp(self.response_volume, 0.0, 2.0)

@@ -44,6 +44,8 @@ class Utterance:
     audio: bytes | None = field(default=None, repr=False)  # 16 kHz int16, memory only, for Whisper
     quick_text: str = ""         # what the live listener (Vosk) heard, when Whisper replaced it
     engine: str = "live listener"
+    cut: bool = False            # busy-call mode cut this line while people were still talking
+    continued: bool = False      # this line carries on from a cut line
 
 
 class AudioConditioner:
@@ -184,6 +186,7 @@ class SourceRecognizer(threading.Thread):
         utter_start: float | None = None
         last_audio = time.monotonic()
         last_partial_emit = 0.0
+        continuing = False            # the next line carries on from a forced cut
         while not self._stop_evt.is_set():
             try:
                 raw = self._q.get(timeout=0.1)
@@ -208,20 +211,30 @@ class SourceRecognizer(threading.Thread):
                 self._chunks, self._chunk_bytes = [], 0
                 continue
             now = time.monotonic()
-            if done:
+            limit = self._hub.max_sentence_s
+            forced = (not done and limit > 0 and utter_start is not None and now - utter_start >= limit)
+            if done or forced:
                 start = utter_start if utter_start is not None else now
                 utter_start = None
-                self._partial = ""
-                self._on_partial(self.source, "")
+                if not forced:
+                    self._partial = ""
+                    self._on_partial(self.source, "")
                 try:
-                    utt = self._finalize(rec.Result(), start, now)
+                    utt = self._finalize(rec.FinalResult() if forced else rec.Result(), start, now)
                 except (ValueError, KeyError, TypeError) as exc:
                     log.debug("Unparseable recognizer result: %s", exc)
                     utt = None
+                if forced:
+                    # People are still talking: hand this stretch over now and keep listening.
+                    rec = self._new_recognizer()
+                    self._preroll.clear()
+                    self._preroll_bytes = 0
                 audio = self._take_audio() if keep else None
                 if utt is not None:
                     utt.audio = audio
+                    utt.cut, utt.continued = forced, continuing
                     self._on_final(utt)
+                continuing = forced
             else:
                 partial = json.loads(rec.PartialResult()).get("partial", "").strip()
                 if partial:
@@ -264,6 +277,7 @@ class SpeechHub:
         self.enhance = True
         self.word_confidence_floor = 0.30
         self.keep_audio = False      # True while Whisper re-hears finished sentences
+        self.max_sentence_s = 0.0    # > 0: force a cut after this much non-stop talk (busy calls)
 
     def ensure_model(self, model_path) -> None:
         key = str(model_path)
