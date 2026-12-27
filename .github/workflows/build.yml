@@ -1,0 +1,79 @@
+# Builds Chapinator-Setup.exe on a GitHub Windows machine.
+# Every push to main (or a manual "Run workflow") produces:
+#   - a workflow artifact "Chapinator-Setup" (exe + build log + self-test report)
+#   - a GitHub Release named after the app version, with the exe attached
+name: Build Chapinator installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CHAPINATOR_CI: "1"
+      PYTHONUTF8: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Restore downloaded models and tools
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\cb\downloads
+          key: chap-downloads-${{ hashFiles('build/build.py') }}
+          restore-keys: chap-downloads-
+
+      - name: Build installer
+        shell: pwsh
+        run: python build/build.py --work "$env:RUNNER_TEMP\cb" --out out
+
+      - name: Read app version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path build/build.py -Pattern '^APP_VERSION = "(.+)"').Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Upload installer artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chapinator-Setup
+          path: |
+            out/Chapinator-Setup.exe
+            out/build.log
+            out/Chapinator-selftest.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish release
+        if: success()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ steps.ver.outputs.version }}"
+          $notes = "I Suppose Chapinator ${{ steps.ver.outputs.version }}. Download Chapinator-Setup.exe and run it. Windows may show 'Windows protected your PC' because the installer is not code-signed: click More info, then Run anyway."
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag out/Chapinator-Setup.exe --clobber
+          } else {
+            gh release create $tag out/Chapinator-Setup.exe --title "Chapinator $tag" --notes $notes --latest
+          }

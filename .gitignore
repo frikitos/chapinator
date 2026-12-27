@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+out/
+build.log
+Chapinator-Setup.exe
+Chapinator-selftest.json

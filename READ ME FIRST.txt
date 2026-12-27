@@ -1,0 +1,84 @@
+I SUPPOSE CHAPINATOR 1.3.0 - SETUP/BUILD LAUNCHER
+=================================================
+
+EASIEST: if you were given Chapinator-Setup.exe (or it is on the GitHub
+Releases page of your chapinator repository), just run that and skip this
+folder entirely. The exe is built automatically on GitHub's Windows machines
+by .github/workflows/build.yml every time the code is pushed.
+
+This folder is the BACKUP route: a build launcher that turns the included
+source into the same Windows installer (Chapinator-Setup.exe) on your own PC.
+
+WHAT TO DO
+1. Right-click the zip and choose "Extract All...". It must be extracted;
+   running it from inside the zip will not work.
+2. In the extracted folder, double-click  Build-Chapinator-Installer.cmd
+   - If Windows SmartScreen says "Windows protected your PC", click
+     "More info" -> "Run anyway". It appears because the file is unsigned.
+3. Wait 15-25 minutes. It downloads about 900 MB (speech models, voices,
+   Python and libraries); all of it is deleted again afterwards.
+4. When it finishes, it opens the folder with Chapinator-Setup.exe and asks
+   whether to run it. Install it like any other app. A Start menu shortcut is
+   created; a desktop shortcut is optional; uninstall it from
+   Windows Settings > Apps.
+5. On first launch, a setup wizard asks how the phrase should get into
+   Discord, picks your microphone, lets you hear the phrase, and walks you
+   through the rest.
+
+TWO WAYS INTO DISCORD (pick in the app: Discord tab, switch any time)
+- Chap bot (recommended): a small bot you create on Discord's Developer
+  Portal joins your voice channel and says the phrase. No driver, no
+  restart, no Discord settings to change. The app walks you through it:
+  Open Developer Portal -> New Application -> Bot -> Reset Token -> paste
+  the token into the app -> Invite the bot -> join a voice channel. The bot
+  follows you between channels and leaves when you do. It is a separate bot,
+  not your account: your password and account token are never needed. The
+  bot token is stored encrypted for your Windows account. Bots can join
+  server voice channels, not DMs or group calls.
+- My microphone: the phrase is mixed into your mic so it sounds like you.
+  Needs the free VB-CABLE driver (see below), and Discord's input device set
+  to CABLE Output. Works in DMs and group calls too.
+
+WHAT THE LAUNCHER DOES (all automatic, no administrator rights)
+- Uses an official 64-bit Python 3.11-3.14 if you already have one (read only).
+  Otherwise it unpacks a standalone Python 3.13 (python-build-standalone, via
+  Astral's uv) into %LOCALAPPDATA%\ChapinatorBuild. Nothing is registered
+  or added to PATH. Only if that fails does it try the python.org installer.
+  The build folder is deleted at the end.
+- Installs the app's libraries from PyPI into a throwaway environment.
+- Downloads two offline Vosk speech models from alphacephei.com (accurate
+  128 MB and fast 40 MB) and bundles both. Vosk follows the call live and
+  spots when someone finishes a sentence.
+- Downloads OpenAI's Whisper base.en speech-to-text model (converted for
+  faster-whisper by Systran, from Hugging Face, ~145 MB) and bundles it.
+  Whisper re-listens to each finished sentence on your PC and writes down
+  what was said far more accurately. The bigger small.en model can be picked
+  in the app and downloads when first chosen (~480 MB).
+- Renders "I suppose, chap." with British neural voices (Piper TTS, voice
+  models from rhasspy/piper-voices) in a slow, flat, deadpan delivery and
+  bundles the short clips. Piper itself is not shipped in the app. If Piper
+  fails, it falls back to a built-in Windows voice. You can pick a voice or
+  your own recording in the app.
+- Bundles discord.py with voice support (Opus, PyNaCl and davey for
+  Discord's end-to-end encrypted voice) for the Chap bot.
+- Packages the app with PyInstaller.
+- Runs a self-test of the packaged app with no Python on PATH. The results are
+  saved in Chapinator-selftest.json next to this file.
+- Builds the installer with Inno Setup. Inno Setup is downloaded from its
+  official GitHub release, used, then uninstalled.
+- If anything fails, it stops and writes launcher.log / build.log next to this file. Running
+  it again resumes, and downloads already done are reused.
+
+VB-CABLE (only for "My microphone" mode)
+The installer does not include VB-CABLE. If it is missing, the app's setup
+wizard downloads the official package from vb-audio.com when you click the
+button. It then launches the official setup, which needs your administrator
+approval and a restart.
+VB-CABLE is made by VB-Audio Software (vb-audio.com). VB-CABLE is a
+donationware, all participations are welcome.
+
+PRIVACY
+Speech is recognised on your PC only. No recordings or transcripts are saved.
+The log file contains no speech. In Chap bot mode the bot joins deafened, so
+it never receives the call's audio; only the phrase is sent to Discord. Tell people in your calls that the app is
+listening.
