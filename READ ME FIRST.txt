@@ -1,4 +1,4 @@
-I SUPPOSE CHAPINATOR 1.7.0 - SETUP/BUILD LAUNCHER
+I SUPPOSE CHAPINATOR 1.8.0 - SETUP/BUILD LAUNCHER
 =================================================
 
 EASIEST: if you were given Chapinator-Setup.exe (or it is on the GitHub
@@ -68,6 +68,13 @@ WHAT THE LAUNCHER DOES (all automatic, no administrator rights)
   official GitHub release, used, then uninstalled.
 - If anything fails, it stops and writes launcher.log / build.log next to this file. Running
   it again resumes, and downloads already done are reused.
+
+PHRASE PACKS AND UPDATES
+The Phrases tab picks a fitting line for each moment (questions, agreement
+bait, bold claims, rare drops); switch lines off or add your own recordings.
+Chapinator checks GitHub for new versions at start-up (Help menu to turn
+off) and shows an "Update to x.y" button; it downloads, verifies and installs
+the new version, then restarts.
 
 NVIDIA GRAPHICS CARDS
 On the Reactions & hearing tab, pick "Whisper large-v3 turbo" for the most

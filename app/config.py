@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import tempfile
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 APP_NAME = "ISupposeChapinator"
@@ -63,6 +63,13 @@ class Settings:
 
     response_file: str = ""
     response_volume: float = 0.9
+    phrase_pack: bool = True             # different lines for different moments (phrases.py)
+    rare_drops: bool = True
+    rare_chance: int = 4                 # percent of reactions that use a rare line
+    disabled_lines: list = field(default_factory=list)     # phrase ids switched off
+    custom_lines: dict = field(default_factory=dict)       # category -> [recording paths]
+    check_updates: bool = True           # look for a newer release on GitHub at start-up
+    skipped_version: str = ""            # "Skip this version" in the update prompt
     voice_id: str = ""                   # bundled voice id, "windows", or "" for the default
     monitor_response: bool = True        # also hear the phrase on your own headset
     monitor_device: str = ""             # "" = the device Discord plays to
@@ -74,7 +81,25 @@ class Settings:
     hotkey_toggle: str = "<ctrl>+<alt>+a"
     hotkey_play: str = "<ctrl>+<alt>+s"
 
+    def _validate_phrases(self) -> None:
+        from phrases import CATEGORIES, LINES_BY_ID
+        self.rare_chance = int(_clamp(self.rare_chance, 1, 50))
+        dl = self.disabled_lines if isinstance(self.disabled_lines, list) else []
+        self.disabled_lines = sorted({str(x) for x in dl if str(x) in LINES_BY_ID})
+        cl = self.custom_lines if isinstance(self.custom_lines, dict) else {}
+        clean = {}
+        for cat, paths in cl.items():
+            if cat in CATEGORIES and isinstance(paths, list):
+                seen = []
+                for p in paths:
+                    if isinstance(p, str) and p.strip() and p not in seen:
+                        seen.append(p)
+                if seen:
+                    clean[cat] = seen[:12]
+        self.custom_lines = clean
+
     def validate(self) -> "Settings":
+        self._validate_phrases()
         if self.output_mode not in ("mic", "bot"):
             self.output_mode = "mic"
         if self.listen_source not in ("mic", "discord", "both"):

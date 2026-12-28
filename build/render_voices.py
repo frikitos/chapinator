@@ -4,7 +4,8 @@ Run by build.py inside the build virtual env (where piper-tts is installed).
 Piper itself is NOT shipped in the app; only the short WAV clips are.
 
 Usage: python render_voices.py --voices-dir DIR --out DIR [--text "I suppose, chap."]
-Writes <out>/<id>.wav for every voice/speaker plus <out>/voices.json.
+Writes <out>/<id>.wav for every voice/speaker (the signature line) plus one clip per
+phrase-pack line (<out>/<id>/<line>.wav, lines from app/phrases.py) and <out>/voices.json.
 """
 from __future__ import annotations
 
@@ -13,6 +14,9 @@ import json
 import sys
 import wave
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+from phrases import LINES, SIGNATURE  # noqa: E402  (plain data module, no app imports)
 
 # (model file stem, short name, credit/licence line)
 VOICES = [
@@ -85,8 +89,24 @@ def render(voices_dir: Path, out: Path, text: str) -> dict:
                 print(f"  skip {vid}: output too short")
                 path.unlink(missing_ok=True)
                 continue
-            manifest.append({"id": vid, "label": label, "file": path.name, "credit": credit})
-            print(f"  rendered {label}")
+            lines = {SIGNATURE: path.name}
+            (out / vid).mkdir(exist_ok=True)
+            for line in LINES:
+                if line.id == SIGNATURE:
+                    continue
+                lp = out / vid / f"{line.id}.wav"
+                try:
+                    with wave.open(str(lp), "wb") as wav:
+                        voice.synthesize_wav(line.text, wav, syn_config=cfg)
+                    if lp.stat().st_size >= 3000:
+                        lines[line.id] = f"{vid}/{lp.name}"
+                    else:
+                        lp.unlink(missing_ok=True)
+                except Exception as exc:
+                    print(f"  {vid}: line '{line.text}' failed ({exc})")
+                    lp.unlink(missing_ok=True)
+            manifest.append({"id": vid, "label": label, "file": path.name, "credit": credit, "lines": lines})
+            print(f"  rendered {label} ({len(lines)} lines)")
     ids = [m["id"] for m in manifest]
     default = next((p for p in PREFERRED_DEFAULT if p in ids), ids[0] if ids else "")
     for m in manifest:  # put the default first so it is the top choice in the picker

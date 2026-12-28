@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import random
+import os
 import threading
 import time
 from typing import Callable
@@ -19,6 +20,7 @@ import secret_store
 from config import Settings
 from discord_bot import ChapBot
 from model_manager import Progress, ensure_model, model_name_for
+import phrases
 from response_sound import ResponseSound
 from speech import SpeechHub, Utterance
 import gpu_runtime
@@ -51,6 +53,90 @@ class LatestSlot:
             return item
 
 
+class PhraseBank:
+    """Clips for the phrase pack (everything except the classic line, which is Chapinator.sound)."""
+
+    def __init__(self) -> None:
+        self._clips: dict[str, ResponseSound] = {}
+        self._lock = threading.Lock()
+        self._gen = 0
+        self.loading = False
+
+    def ready_keys(self) -> set[str]:
+        with self._lock:
+            return {k for k, c in self._clips.items() if c.loaded and not k.startswith("custom:")}
+
+    def has(self, key: str) -> bool:
+        with self._lock:
+            c = self._clips.get(key)
+            return c is not None and c.loaded
+
+    def get(self, key: str) -> ResponseSound | None:
+        with self._lock:
+            return self._clips.get(key)
+
+    @staticmethod
+    def sources(settings, voices: list[dict]) -> dict[str, tuple[str, str]]:
+        """key -> ("file", path) or ("tts", text) for the current voice and custom recordings."""
+        src: dict[str, tuple[str, str]] = {}
+        vid = settings.voice_id
+        if vid == "windows" or (not voices and vid != "file"):
+            if os.name == "nt":
+                for line in phrases.LINES:
+                    if line.id != phrases.SIGNATURE:
+                        src[line.id] = ("tts", line.text)
+        elif vid != "file":
+            voice = next((v for v in voices if v["id"] == vid), None)
+            voice = voice or next((v for v in voices if v.get("default")), voices[0] if voices else None)
+            for line_id, path in (voice or {}).get("lines", {}).items():
+                if line_id != phrases.SIGNATURE and line_id in phrases.LINES_BY_ID:
+                    src[line_id] = ("file", path)
+        for paths in settings.custom_lines.values():
+            for p in paths:
+                src[phrases.custom_key(p)] = ("file", p)
+        return src
+
+    def rebuild(self, settings, voices: list[dict] | None = None) -> None:
+        if voices is None:
+            from paths import bundled_voices
+            voices = bundled_voices()
+        src = self.sources(settings, voices)
+        with self._lock:
+            self._gen += 1
+            gen = self._gen
+        self.loading = True
+
+        def work() -> None:
+            fresh: dict[str, ResponseSound] = {}
+            for key, (kind, value) in src.items():
+                with self._lock:
+                    if gen != self._gen:
+                        return
+                    old = self._clips.get(key)
+                if old is not None and getattr(old, "_source", None) == (kind, value) and old.loaded:
+                    fresh[key] = old
+                    continue
+                clip = ResponseSound()
+                try:
+                    if kind == "file":
+                        clip.load_file(value)
+                    else:
+                        clip.synthesize_tts(value)
+                    clip._source = (kind, value)
+                    fresh[key] = clip
+                except Exception as exc:
+                    log.warning("Phrase %s unavailable: %s", key, exc)
+                with self._lock:                      # make each clip usable as soon as it is ready
+                    if gen == self._gen and key in fresh:
+                        self._clips[key] = fresh[key]
+            with self._lock:
+                if gen == self._gen:
+                    self._clips = fresh
+                    self.loading = False
+
+        threading.Thread(target=work, name="phrase-bank", daemon=True).start()
+
+
 class Chapinator:
     def __init__(self, settings: Settings, emit: Emit) -> None:
         self.settings = settings
@@ -69,6 +155,11 @@ class Chapinator:
         self._stop = threading.Event()
         self._last_manual_play = -1e9
         self._tails: dict[str, tuple[str, float]] = {}   # source -> (end of a cut line, when)
+        self._current = self.sound                       # the clip the next/current play uses
+        self.last_line = ""
+        self.sound_path_key = "__signature_file__"
+        self.picker = phrases.PhrasePicker()
+        self.phrase_bank = PhraseBank()
         self._context: dict[str, tuple[str, float]] = {}  # source -> (last line Whisper heard, when)
         self.gpu_count: int | None = None                 # NVIDIA GPUs found (None = not checked yet)
         self.apply_settings()
@@ -164,11 +255,53 @@ class Chapinator:
         elif self.bot.running:
             self.bot.stop()
 
-    def send_phrase(self) -> tuple[bool, str]:
-        """Play the phrase the way the user chose. Never overlaps, never queues."""
+    # ------------------------------------------------------------- phrases
+    def refresh_phrases(self, voices: list[dict] | None = None) -> None:
+        """(Re)load the phrase-pack clips for the current voice in the background."""
+        self.phrase_bank.rebuild(self.settings, voices)
+
+    def choose_line(self, category: str) -> tuple[ResponseSound, str]:
+        """The clip to play for this kind of moment, and what the transcript should call it."""
+        s = self.settings
+        signature_label = (phrases.LINES_BY_ID[phrases.SIGNATURE].text if s.voice_id != "file"
+                           else "your recording")
+        if not s.phrase_pack:
+            return self.sound, signature_label
+        bank = self.phrase_bank
+        available = bank.ready_keys()
+        if self.sound.loaded and s.voice_id != "file":
+            available.add(phrases.SIGNATURE)
+        custom = {cat: [p for p in paths if bank.has(phrases.custom_key(p))]
+                  for cat, paths in s.custom_lines.items()}
+        if s.voice_id == "file" and self.sound.loaded:   # their own recording stands in for the classic line
+            custom = dict(custom)
+            custom[phrases.QUESTION] = custom.get(phrases.QUESTION, []) + [self.sound_path_key]
+        choice = self.picker.pick(category, available, set(s.disabled_lines), custom,
+                                  s.rare_chance / 100.0 if s.rare_drops else 0.0)
+        if choice is None:
+            return self.sound, signature_label
+        if choice.key in (phrases.SIGNATURE, phrases.custom_key(self.sound_path_key)):
+            clip = self.sound
+            label = signature_label
+        else:
+            clip = bank.get(choice.key) or self.sound
+            label = choice.label
+        return clip, ("\u2605 rare: " if choice.rare else "") + label
+
+    def preview_line(self, key: str) -> tuple[bool, str]:
+        clip = self.sound if key == phrases.SIGNATURE else self.phrase_bank.get(key)
+        if clip is None or not clip.loaded:
+            return False, "that line isn't ready yet"
+        return self.engine.preview_locally(clip.rendered)
+
+    def send_phrase(self, category: str = phrases.QUESTION) -> tuple[bool, str]:
+        """Play a fitting line the way the user chose. Never overlaps, never queues."""
+        clip, label = self.choose_line(category)
+        self._current = clip
+        self.last_line = label
         if self.settings.output_mode != "bot":
             return self.engine.play_response()
-        clip = self.sound.rendered(48000)
+        clip = clip.rendered(48000)
         if clip is None or clip.size == 0:
             return False, "no response sound loaded"
         ok, why = self.engine.begin_external(clip.size / 48000)
@@ -198,7 +331,7 @@ class Chapinator:
         if s.discord_capture_device and cap is None:
             raise RuntimeError(f"Discord capture device '{s.discord_capture_device}' not found. Click Refresh.")
         monitor = self.resolve_monitor(outs, cap)
-        self.engine.start(mic, cap, out, clip_provider=self.sound.rendered, monitor=monitor)
+        self.engine.start(mic, cap, out, clip_provider=lambda rate: self._current.rendered(rate), monitor=monitor)
         self.sound.rendered(self.engine.out_rate)  # preload at the output rate
         if self.listening:
             self.engine.asr_sources = self.sources()
@@ -273,7 +406,9 @@ class Chapinator:
 
     # ------------------------------------------------------------- playback
     def manual_play(self) -> tuple[bool, str]:
-        ok, why = self.send_phrase()
+        ok, why = self.send_phrase(phrases.QUESTION)
+        if ok:
+            why = f"\"{self.last_line}\" - {why}"
         if ok:
             self._last_manual_play = time.monotonic()
         self.emit("info", {"text": f"Manual play: {why}"})
@@ -416,9 +551,9 @@ class Chapinator:
         if self.engine.is_playing():
             self._report(utt, True, why, "skipped: already playing", verdict.reasons)
             return
-        ok, msg = self.send_phrase()
+        ok, msg = self.send_phrase(phrases.pack_category(verdict.category))
         delay = time.monotonic() - utt.end
-        outcome = f"PLAYED after {delay:.2f} s" if ok else f"failed: {msg}"
+        outcome = f"PLAYED \"{self.last_line}\" after {delay:.2f} s" if ok else f"failed: {msg}"
         self._report(utt, True, why, outcome, verdict.reasons)
 
     def _classify(self, utt: Utterance):

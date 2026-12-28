@@ -37,7 +37,12 @@ def bundled_voices() -> list[dict]:
     for v in data.get("voices", []):
         path = folder / str(v.get("file", ""))
         if path.is_file() and v.get("id") and v.get("label"):
-            voices.append({**v, "path": str(path), "default": v.get("id") == data.get("default")})
+            lines = {}
+            for line_id, rel in (v.get("lines") or {}).items():
+                lp = folder / str(rel)
+                if lp.is_file():
+                    lines[str(line_id)] = str(lp)
+            voices.append({**v, "path": str(path), "lines": lines, "default": v.get("id") == data.get("default")})
     return voices
 
 

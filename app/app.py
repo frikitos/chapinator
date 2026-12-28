@@ -32,7 +32,7 @@ AUTO_HEADSET = "(auto - where Discord plays)"
 VOICE_WINDOWS = "Windows built-in voice (robotic)"
 VOICE_FILE = "My own recording..."
 TRANSCRIPT_MAX_LINES = 300
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.8.0"
 
 
 class Hotkeys:
@@ -103,6 +103,8 @@ class ChapinatorApp:
         root.protocol("WM_DELETE_WINDOW", self._on_close)
         root.after(50, self._poll_events)
         root.after(250, self._tick_status)
+        if is_frozen():
+            root.after(4000, self._check_updates)          # quietly look for a newer release
         self.wizard = None
         if force_wizard or not settings.wizard_done:
             root.after(400, self.open_wizard)
@@ -120,6 +122,11 @@ class ChapinatorApp:
         setup.add_command(label="Open Windows sound settings", command=self._open_sound_settings)
         bar.add_cascade(label="Setup", menu=setup)
         help_menu = tk.Menu(bar, tearoff=False)
+        help_menu.add_command(label="Check for updates...", command=lambda: self._check_updates(manual=True))
+        self.check_updates_var = tk.BooleanVar(value=self.settings.check_updates)
+        help_menu.add_checkbutton(label="Check for updates at start-up", variable=self.check_updates_var,
+                                  command=self._on_update_pref)
+        help_menu.add_separator()
         help_menu.add_command(label="Open log folder", command=self._open_logs)
         help_menu.add_command(label="About / credits", command=self._about)
         bar.add_cascade(label="Help", menu=help_menu)
@@ -232,8 +239,10 @@ class ChapinatorApp:
         tab_audio = ttk.Frame(nb, padding=(18, 12, 18, 14), style="Window.TFrame")
         tab_tune = ttk.Frame(nb, padding=(18, 12, 18, 14), style="Window.TFrame")
         tab_discord = ttk.Frame(nb, padding=(18, 12, 18, 14), style="Window.TFrame")
-        labels = ["\u266a Live", "Discord", "Audio devices", "Reactions & hearing"]
-        for tab, label in zip((tab_live, tab_discord, tab_audio, tab_tune), labels):
+        tab_phrases = ttk.Frame(nb, padding=(18, 12, 18, 14), style="Window.TFrame")
+        labels = ["\u266a Live", "Phrases", "Discord", "Audio devices", "Reactions & hearing"]
+        self.tab_index = {"live": 0, "phrases": 1, "discord": 2, "audio": 3, "tune": 4}
+        for tab, label in zip((tab_live, tab_phrases, tab_discord, tab_audio, tab_tune), labels):
             tab.columnconfigure(0, weight=1)
             T.pane(tab)
             nb.add(tab, text=label)
@@ -243,7 +252,7 @@ class ChapinatorApp:
                                   "Speech stays on this PC; nothing is recorded or saved.")
         self.tabbar.pack(fill="x")
         outer.pack(fill="both", expand=True)
-        tab_rows = {tab_live: 0, tab_audio: 0, tab_tune: 0, tab_discord: 0}
+        tab_rows = {tab_live: 0, tab_audio: 0, tab_tune: 0, tab_discord: 0, tab_phrases: 0}
 
         def place(frame, tab, grow=False):
             r = tab_rows[tab]
@@ -420,6 +429,8 @@ class ChapinatorApp:
         row += 1
 
         # ---- sound
+        self._build_phrases_tab(tab_phrases, place)
+
         snd = ttk.LabelFrame(tab_live, text="Response sound", padding=8)
         place(snd, tab_live)
         snd.columnconfigure(1, weight=1)
@@ -630,7 +641,8 @@ class ChapinatorApp:
             self.core.start_routing()
         except Exception as exc:
             self._log_line(f"Audio routing failed: {exc}", "error")
-            self.notebook.select(1 if self.settings.output_mode == "bot" else 2)
+            self.notebook.select(self.tab_index["discord"] if self.settings.output_mode == "bot"
+                                 else self.tab_index["audio"])
             if not quiet:
                 messagebox.showerror("Audio routing", str(exc))
             return
@@ -972,6 +984,18 @@ class ChapinatorApp:
         elif kind == "sound":
             self.sound_label_var.set(p["label"])
             self._log_line(f"Response sound ready: {p['label']}", "info")
+            self.core.refresh_phrases()
+            self.root.after(1500, self._refresh_phrase_status)
+        elif kind == "update":
+            self._show_update(p.get("release"), p.get("manual", False), p.get("error", ""))
+        elif kind == "update_progress":
+            pct = int(p["done"] * 100 / p["total"]) if p["total"] else 0
+            self.tabbar.set_update(f"\u2b07  Downloading update {pct}%", None)
+        elif kind == "update_ready":
+            self._install_update(p["path"])
+        elif kind == "update_failed":
+            self.tabbar.set_update(f"\u2b06  Update to {p['version']}", self._click_update)
+            messagebox.showerror("Update", f"The update could not be downloaded: {p['error']}")
         elif kind == "model_progress":
             pct = int(p["done"] * 100 / p["total"]) if p["total"] else 0
             self.listen_btn.configure(text=f"Downloading speech model {pct}%"
@@ -1084,6 +1108,222 @@ class ChapinatorApp:
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
         self.text.configure(state="disabled")
+
+    # ============================================================= phrases tab
+    def _build_phrases_tab(self, tab, place) -> None:
+        import phrases as P
+        card = ttk.LabelFrame(tab, text="Phrase pack", padding=10)
+        place(card, tab, grow=True)
+        card.columnconfigure(0, weight=1, uniform="cat")
+        card.columnconfigure(1, weight=1, uniform="cat")
+        self.pack_var = tk.BooleanVar(value=self.settings.phrase_pack)
+        ttk.Checkbutton(card, text="Use the phrase pack: a fitting line for each kind of moment",
+                        variable=self.pack_var, command=self._on_phrase_change).grid(
+            row=0, column=0, columnspan=2, sticky="w")
+        self.phrase_status = ttk.Label(card, foreground=T.DIM, wraplength=760, justify="left",
+                                       text="Lines use the voice chosen on the Live tab.")
+        self.phrase_status.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 8))
+        self._phrase_frames = {}
+        for i, cat in enumerate(P.CATEGORIES):
+            f = ttk.Frame(card)
+            f.grid(row=2 + i // 2, column=i % 2, sticky="nsew", padx=(0, 16) if i % 2 == 0 else (0, 0),
+                   pady=(0, 10))
+            f.columnconfigure(0, weight=1)
+            self._phrase_frames[cat] = f
+        self.line_vars: dict[str, tk.BooleanVar] = {}
+        self.rare_var = tk.BooleanVar(value=self.settings.rare_drops)
+        self.rare_chance_var = tk.StringVar(value=str(self.settings.rare_chance))
+        self._build_phrase_lists()
+
+    def _build_phrase_lists(self) -> None:
+        import phrases as P
+        style = ttk.Style(self.root)
+        style.configure("Small.TButton", padding=(6, 0), font=(T.UI, 8))
+        for cat, f in self._phrase_frames.items():
+            for child in f.winfo_children():
+                child.destroy()
+            head = ttk.Frame(f)
+            head.grid(row=0, column=0, columnspan=2, sticky="w")
+            ttk.Label(head, text=P.CATEGORY_LABELS[cat], font=(T.SEMI, 9)).pack(side="left")
+            if cat == P.RARE:
+                ttk.Checkbutton(head, text="on", variable=self.rare_var,
+                                command=self._on_phrase_change).pack(side="left", padx=(10, 0))
+                ttk.Spinbox(head, from_=1, to=50, width=3, textvariable=self.rare_chance_var,
+                            command=self._on_phrase_change).pack(side="left", padx=(4, 2))
+                ttk.Label(head, text="% of reactions", foreground=T.DIM).pack(side="left")
+            r = 1
+            for line in (ln for ln in P.LINES if ln.category == cat):
+                var = self.line_vars.get(line.id) or tk.BooleanVar(value=line.id not in self.settings.disabled_lines)
+                self.line_vars[line.id] = var
+                text = line.text + ("  (the classic)" if line.id == P.SIGNATURE else "")
+                ttk.Checkbutton(f, text=text, variable=var, command=self._on_phrase_change).grid(
+                    row=r, column=0, sticky="w")
+                ttk.Button(f, text="\u25b6", width=2, style="Small.TButton",
+                           command=lambda k=line.id: self._preview_line(k)).grid(row=r, column=1, sticky="e")
+                r += 1
+            for path in self.settings.custom_lines.get(cat, []):
+                name = Path(path).name
+                row = ttk.Frame(f)
+                row.grid(row=r, column=0, columnspan=2, sticky="ew")
+                row.columnconfigure(0, weight=1)
+                ttk.Label(row, text=f"\u266b  {name}", foreground=T.INFO).grid(row=0, column=0, sticky="w",
+                                                                                padx=(4, 0))
+                ttk.Button(row, text="\u25b6", width=2, style="Small.TButton",
+                           command=lambda k=P.custom_key(path): self._preview_line(k)).grid(row=0, column=1)
+                ttk.Button(row, text="\u2715", width=2, style="Small.TButton",
+                           command=lambda c=cat, p=path: self._remove_recording(c, p)).grid(row=0, column=2,
+                                                                                            padx=(4, 0))
+                r += 1
+            ttk.Button(f, text="+ Add my own recording", style="Small.TButton",
+                       command=lambda c=cat: self._add_recording(c)).grid(row=r, column=0, sticky="w", pady=(4, 0))
+
+    def _on_phrase_change(self) -> None:
+        import phrases as P
+        s = self.settings
+        s.phrase_pack = bool(self.pack_var.get())
+        s.rare_drops = bool(self.rare_var.get())
+        try:
+            s.rare_chance = int(self.rare_chance_var.get())
+        except ValueError:
+            pass
+        disabled = [lid for lid, var in self.line_vars.items() if not var.get()]
+        if all(lid in disabled for lid in (ln.id for ln in P.LINES if ln.category == P.QUESTION)) \
+                and not s.custom_lines.get(P.QUESTION):
+            self.line_vars[P.SIGNATURE].set(True)               # always keep at least the classic
+            disabled.remove(P.SIGNATURE)
+        s.disabled_lines = disabled
+        save_settings(s, self.config_path)
+        self.rare_chance_var.set(str(s.rare_chance))
+
+    def _add_recording(self, cat: str) -> None:
+        import phrases as P
+        path = filedialog.askopenfilename(parent=self.root, title=f"Add a recording for: {P.CATEGORY_LABELS[cat]}",
+                                          filetypes=[("Audio", "*.wav *.mp3 *.flac *.ogg"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            from response_sound import ResponseSound
+            ResponseSound().load_file(path)                       # reject files that can't be decoded
+        except Exception as exc:
+            messagebox.showerror("Add recording", str(exc))
+            return
+        lst = self.settings.custom_lines.setdefault(cat, [])
+        if path not in lst:
+            lst.append(path)
+        save_settings(self.settings, self.config_path)
+        self.core.refresh_phrases()
+        self._build_phrase_lists()
+
+    def _remove_recording(self, cat: str, path: str) -> None:
+        lst = self.settings.custom_lines.get(cat, [])
+        if path in lst:
+            lst.remove(path)
+        if not lst:
+            self.settings.custom_lines.pop(cat, None)
+        save_settings(self.settings, self.config_path)
+        self.core.refresh_phrases()
+        self._build_phrase_lists()
+
+    def _preview_line(self, key: str) -> None:
+        ok, why = self.core.preview_line(key)
+        if not ok:
+            self._log_line(f"Preview: {why}", "error")
+
+    def _refresh_phrase_status(self) -> None:
+        bank = self.core.phrase_bank
+        if bank.loading:
+            self.root.after(1500, self._refresh_phrase_status)
+        s = self.settings
+        if s.voice_id == "file":
+            msg = ("You're using your own recording, so it plays for yes/no questions. Add recordings below for "
+                   "the other moments; until then they use yours too.")
+        elif s.voice_id == "windows":
+            msg = "Lines are spoken by the Windows voice, generated on this PC" + (
+                " (still generating...)" if bank.loading else ".")
+        else:
+            n = len(bank.ready_keys()) + 1
+            msg = f"Lines use the voice chosen on the Live tab ({n} lines ready)."
+        self.phrase_status.configure(text=msg)
+
+    # ============================================================= updates
+    def _on_update_pref(self) -> None:
+        self.settings.check_updates = bool(self.check_updates_var.get())
+        save_settings(self.settings, self.config_path)
+
+    def _check_updates(self, manual: bool = False) -> None:
+        if not manual and not self.settings.check_updates:
+            return
+
+        def work():
+            import updater
+            try:
+                rel = updater.check(APP_VERSION)
+                self.events.put(("update", {"release": rel, "manual": manual}))
+            except Exception as exc:
+                log.info("Update check failed: %s", exc)
+                self.events.put(("update", {"release": None, "manual": manual, "error": str(exc)}))
+
+        threading.Thread(target=work, name="update-check", daemon=True).start()
+
+    def _show_update(self, rel, manual: bool, error: str) -> None:
+        if rel is None:
+            if manual:
+                if error:
+                    messagebox.showerror("Check for updates", f"Couldn't reach GitHub: {error}")
+                else:
+                    messagebox.showinfo("Check for updates", f"You have the latest version ({APP_VERSION}).")
+            return
+        self._release = rel
+        if not manual and rel.version == self.settings.skipped_version:
+            return
+        self.tabbar.set_update(f"\u2b06  Update to {rel.version}", self._click_update)
+        self._log_line(f"Version {rel.version} is available. Click 'Update to {rel.version}' above the tabs.", "info")
+        if manual:
+            self._click_update()
+
+    def _click_update(self) -> None:
+        rel = getattr(self, "_release", None)
+        if rel is None:
+            return
+        notes = rel.notes.strip()
+        if len(notes) > 700:
+            notes = notes[:700].rsplit("\n", 1)[0] + "\n..."
+        size = f"{rel.size / 1e6:.0f} MB" if rel.size else "the installer"
+        answer = messagebox.askyesnocancel(
+            "Update Chapinator",
+            f"Version {rel.version} is available (you have {APP_VERSION}).\n\n"
+            + (f"What's new:\n{notes}\n\n" if notes else "")
+            + f"Yes: update now (downloads {size}, then Chapinator restarts with your settings)\n"
+              "No: skip this version\nCancel: remind me later")
+        if answer is None:
+            return
+        if answer is False:
+            self.settings.skipped_version = rel.version
+            save_settings(self.settings, self.config_path)
+            self.tabbar.set_update(None, None)
+            return
+        self.tabbar.set_update("\u2b07  Downloading update 0%", None)
+
+        def work():
+            import updater
+            try:
+                path = updater.download(rel, lambda d, t: self.events.put(("update_progress", {"done": d, "total": t})))
+                self.events.put(("update_ready", {"path": str(path)}))
+            except Exception as exc:
+                log.exception("Update download failed")
+                self.events.put(("update_failed", {"version": rel.version, "error": str(exc)}))
+
+        threading.Thread(target=work, name="update-download", daemon=True).start()
+
+    def _install_update(self, path: str) -> None:
+        import updater
+        self.tabbar.set_update("\u2b06  Installing update...", None)
+        try:
+            updater.install(Path(path))
+        except Exception as exc:
+            messagebox.showerror("Update", f"Couldn't start the installer: {exc}\n\nIt was saved to:\n{path}")
+            return
+        self._on_close()
 
     # ============================================================= closing
     def _on_close(self) -> None:

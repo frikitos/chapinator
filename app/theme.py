@@ -666,6 +666,7 @@ class GlassTabs(tk.Canvas):
         self._nfont = tkfont.Font(family=UI, size=9)
         self._sel = 0
         self._pills: list[tuple[float, float, float, float]] = []
+        self._update: tuple[str, object] | None = None
         if _BACKDROP is not None:
             _BACKDROP.attach(self)
         for seq in ("<Configure>", "<Map>", "<<BackdropChanged>>"):
@@ -710,7 +711,35 @@ class GlassTabs(tk.Canvas):
             self._pills.append((x, 42, x + wd, 70))
             x += wd + 8
         self._draw_pills()
+        self._draw_update()
         self.tag_lower("backdrop")
+
+    def set_update(self, text: str | None, on_click) -> None:
+        """Show (or hide, text=None) a glossy green 'Update to x.y' capsule at the right of the tabs."""
+        self._update = (text, on_click) if text else None
+        self._draw_update()
+
+    def _draw_update(self) -> None:
+        self.delete("update")
+        if not self._update or not self._pills:
+            return
+        text, cb = self._update
+        w = max(self.winfo_width(), 400)
+        tw = self._font.measure(text) + 34
+        x1 = w - 12
+        x0 = max(self._pills[-1][2] + 12, x1 - tw)
+        y0, y1 = 42, 70
+        self.create_polygon(_round_points(x0 + 1, y0 + 2.5, x1 - 1, y1 + 2.5, 14), smooth=True, fill="#2f6f3a",
+                            outline="", tags=("glass", "update"))
+        _gloss_round(self, x0, y0, x1, y1, 14, "#8fe86a", "#2f9e2a", "#1f6e1c", tags=("glass", "update"))
+        self.create_text((x0 + x1) / 2, (y0 + y1) / 2 + 0.5, text=text, font=self._font, fill="#ffffff",
+                         tags=("glass", "update"))
+        if cb is not None:
+            self.tag_bind("update", "<Button-1>", lambda _e: cb())
+            self.tag_bind("update", "<Enter>", lambda _e: self.configure(cursor="hand2"))
+            self.tag_bind("update", "<Leave>", lambda _e: self.configure(cursor=""))
+        else:
+            self.tag_unbind("update", "<Button-1>")
 
     def _draw_pills(self) -> None:
         self.delete("pill")

@@ -69,12 +69,16 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           $tag = "v${{ steps.ver.outputs.version }}"
-          $notes = "I Suppose Chapinator ${{ steps.ver.outputs.version }}. Download Chapinator-Setup.exe and run it. Windows may show 'Windows protected your PC' because the installer is not code-signed: click More info, then Run anyway."
+          $what = ($env:COMMIT_MSG -replace '\[skip ci\]', '').Trim()
+          $notes = "$what`n`nDownload Chapinator-Setup.exe and run it (or use the Update button inside Chapinator). Windows may show 'Windows protected your PC' because the installer is not code-signed: click More info, then Run anyway."
+          $notes | Out-File -Encoding utf8 notes.md
           gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag out/Chapinator-Setup.exe --clobber
+            gh release edit $tag --notes-file notes.md
           } else {
-            gh release create $tag out/Chapinator-Setup.exe --title "Chapinator $tag" --notes $notes --latest
+            gh release create $tag out/Chapinator-Setup.exe --title "Chapinator $tag" --notes-file notes.md --latest
           }

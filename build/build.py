@@ -32,7 +32,7 @@ ROOT = HERE.parent
 APP = ROOT / "app"
 ISS = ROOT / "installer" / "Chapinator.iss"
 
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.8.0"
 MODEL_URL = "https://alphacephei.com/vosk/models/{name}.zip"
 MODELS = [("vosk-model-en-us-0.22-lgraph", "accurate model, ~128 MB"),
           ("vosk-model-small-en-us-0.15", "fast model, ~40 MB")]

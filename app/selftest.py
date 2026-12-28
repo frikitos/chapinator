@@ -65,7 +65,15 @@ def run_self_test(report_path: Path) -> int:
             snd.load_file(path)
             clip = snd.rendered(48000)
             assert clip is not None and clip.size > 1000, path
-        return f"default clip ok; {len(voices)} neural voice clip(s) load and resample"
+        lines = sum(len(v.get("lines", {})) for v in voices)
+        for v in voices:                                 # spot-check one pack line per voice
+            extra = [q for k, q in v.get("lines", {}).items() if k != "suppose"]
+            if extra:
+                snd = ResponseSound()
+                snd.load_file(extra[0])
+                assert snd.rendered(48000) is not None
+        return (f"default clip ok; {len(voices)} neural voice(s), {lines} phrase-pack clip(s) "
+                f"({lines // max(1, len(voices))} lines each) load and resample")
 
     def speech():
         import vosk
