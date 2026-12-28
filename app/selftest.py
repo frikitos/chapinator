@@ -118,6 +118,17 @@ def run_self_test(report_path: Path) -> int:
         assert secret_store.unprotect(secret_store.protect("test-token")) == "test-token"
         return f"discord.py {discord.__version__}, Opus loaded, DAVE ready, token encryption ok"
 
+    def gpu_support():
+        import gpu_runtime
+        import ctranslate2
+        n = gpu_runtime.cuda_device_count()
+        libs = "installed" if gpu_runtime.runtime_ready() else "not downloaded (optional)"
+        from pathlib import Path as _P
+        cudnn = (_P(ctranslate2.__file__).parent / "cudnn64_9.dll").is_file()
+        if sys.platform == "win32" and not cudnn:
+            raise RuntimeError("CTranslate2's cuDNN loader (cudnn64_9.dll) was not bundled; GPU mode would fail")
+        return f"{n} NVIDIA GPU(s) found; GPU libraries {libs}; cuDNN loader bundled: {cudnn}"
+
     def audio_api():
         from audio_engine import AudioEngine
         eng = AudioEngine(asr_sink=lambda *_: None)
@@ -178,7 +189,7 @@ def run_self_test(report_path: Path) -> int:
 
     for name, fn in [("runtime", frozen), ("numpy + soxr", numpy_soxr), ("bundled phrase", phrase),
                      ("speech model (Vosk)", speech), ("Whisper transcription", whisper),
-                     ("Chap bot (Discord voice)", discord_voice), ("Windows audio (WASAPI)", audio_api),
+                     ("Chap bot (Discord voice)", discord_voice), ("NVIDIA GPU support", gpu_support), ("Windows audio (WASAPI)", audio_api),
                      ("global hotkeys", hotkeys), ("GUI toolkit", gui), ("trigger classifier", classifier),
                      ("settings file", settings_io), ("module imports", core_wiring)]:
         check(name, fn)

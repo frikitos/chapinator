@@ -32,7 +32,7 @@ AUTO_HEADSET = "(auto - where Discord plays)"
 VOICE_WINDOWS = "Windows built-in voice (robotic)"
 VOICE_FILE = "My own recording..."
 TRANSCRIPT_MAX_LINES = 300
-APP_VERSION = "1.6.0"
+APP_VERSION = "1.7.0"
 
 
 class Hotkeys:
@@ -409,6 +409,14 @@ class ChapinatorApp:
                                    "find questions anywhere in the pile-up", variable=self.busy_var,
                         command=self._on_setting_change).grid(row=6, column=0, columnspan=2, sticky="w",
                                                               pady=(6, 0))
+        self.gpu_var = tk.BooleanVar(value=self.settings.use_gpu)
+        self.gpu_check = ttk.Checkbutton(hear, text="Use my NVIDIA graphics card for Whisper", variable=self.gpu_var,
+                                         command=self._on_gpu_change, state="disabled")
+        self.gpu_check.grid(row=7, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.gpu_label = ttk.Label(hear, text="Checking for an NVIDIA graphics card...", foreground=T.DIM,
+                                   wraplength=700, justify="left")
+        self.gpu_label.grid(row=8, column=0, columnspan=2, sticky="w", padx=(42, 0))
+        threading.Thread(target=self._probe_gpu, name="gpu-probe", daemon=True).start()
         row += 1
 
         # ---- sound
@@ -805,14 +813,62 @@ class ChapinatorApp:
         transcriber = self._transcriber_labels.get(self.transcriber_var.get(), "whisper-base")
         if key == self.settings.speech_model and transcriber == self.settings.transcriber:
             return
+        from whisper_engine import GPU_MODELS
+        if transcriber in GPU_MODELS and transcriber != self.settings.transcriber:
+            if not self.core.gpu_count:
+                ok = messagebox.askyesno(
+                    "Whisper large-v3 turbo",
+                    "No NVIDIA graphics card was found. This model runs very slowly on a CPU, so reactions "
+                    "will often be late or skipped.\n\nUse it anyway?")
+            elif self.settings.use_gpu:
+                ok = messagebox.askokcancel(
+                    "Whisper large-v3 turbo",
+                    "The first time you start listening, Chapinator downloads the model (1.6 GB, from Hugging "
+                    "Face) and NVIDIA's GPU libraries (about 1.3 GB, NVIDIA's official packages on PyPI). "
+                    "This happens once.\n\nContinue?")
+            else:
+                ok = True
+            if not ok:
+                from whisper_engine import TRANSCRIBER_LABELS
+                self.transcriber_var.set(TRANSCRIBER_LABELS[self.settings.transcriber])
+                return
         self.settings.speech_model = key
         self.settings.transcriber = transcriber
         save_settings(self.settings, self.config_path)
+        self._restart_listening("Switching speech model...")
+
+    def _restart_listening(self, why: str) -> None:
         if self.core.listening and not self._busy:
-            self._log_line("Switching speech model...", "info")
+            self._log_line(why, "info")
             self.core.stop_listening()
             self._listening_reminded = True
             self._toggle_listening()
+
+    def _probe_gpu(self) -> None:
+        import gpu_runtime
+        count = self.core.check_gpu()
+        name = gpu_runtime.gpu_name() if count else ""
+        self.events.put(("gpu", {"count": count, "name": name}))
+
+    def _show_gpu(self, count: int, name: str) -> None:
+        import gpu_runtime
+        if not count:
+            self.gpu_check.configure(state="disabled")
+            self.gpu_label.configure(text="No NVIDIA graphics card found, so Whisper runs on the CPU. "
+                                          "Whisper small.en is the most accurate choice that keeps up.")
+            return
+        self.gpu_check.configure(state="normal")
+        ready = gpu_runtime.runtime_ready()
+        tip = ("GPU libraries are installed." if ready else
+               "Pick 'Whisper large-v3 turbo' above for the best accuracy; the first start downloads NVIDIA's "
+               "GPU libraries once (about 1.3 GB).")
+        self.gpu_label.configure(text=f"{name} found. {tip}")
+
+    def _on_gpu_change(self) -> None:
+        self.settings.use_gpu = bool(self.gpu_var.get())
+        save_settings(self.settings, self.config_path)
+        self._restart_listening("Switching Whisper to the " + ("graphics card..." if self.settings.use_gpu
+                                                               else "CPU..."))
 
     def _choose_file(self, parent=None) -> None:
         path = filedialog.askopenfilename(
@@ -926,12 +982,15 @@ class ChapinatorApp:
             if p["ok"]:
                 self._listen_look(True)
                 key = self.core.whisper.key
-                how = ("Whisper " + key.split("-", 1)[1] + ".en transcribes each finished line"
-                       if key else "live listener only")
+                from whisper_engine import TRANSCRIBER_LABELS
+                how = (TRANSCRIBER_LABELS[key].split(" - ")[0] + f" on the {self.core.whisper.label} "
+                       "transcribes each finished line" if key else "live listener only")
                 self._log_line(f"Listening to: {self.settings.listen_source} ({how})", "info")
             else:
                 self._listen_look(False)
                 messagebox.showerror("Start listening", p["error"])
+        elif kind == "gpu":
+            self._show_gpu(p["count"], p["name"])
         elif kind == "bot_token_ok":
             self._bot_token_result(True, p)
         elif kind == "bot_token_bad":
@@ -973,6 +1032,9 @@ class ChapinatorApp:
         route = "VIA CHAP BOT" if self.settings.output_mode == "bot" else "VIA MIC (VB-CABLE)"
         left = self.core.cooldown_remaining(now) if eng.running else 0.0
         word = {"blue": "PLAYING", "gray": "READY", "red": "ROUTING OFF"}.get(color, "LISTENING")
+        if self.core.listening:
+            route += "  \u2022  " + (f"WHISPER {self.core.whisper.label}" if self.core.whisper.loaded
+                                     else "QUICK LISTENER ONLY")
         tags = (f"{word}  \u2022  AUTO {'ON' if self.settings.auto_respond else 'OFF'}  \u2022  {route}"
                 + (f"  \u2022  COOLDOWN {left:.1f}s" if left > 0 else ""))
         if self.core.listening and self._listen_since is None:

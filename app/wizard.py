@@ -457,8 +457,14 @@ class SetupWizard(tk.Toplevel):
                    "and writes down exactly what was said.")
         self.transcriber_choice = tk.StringVar(value=self.settings.transcriber)
         ttk.Label(self.body, text="Whisper (accurate transcription)", font=(T.UI, 9, "bold")).pack(anchor="w")
-        for key in ("whisper-base", "whisper-small", TRANSCRIBER_OFF):
-            ttk.Radiobutton(self.body, text=TRANSCRIBER_LABELS[key], value=key, variable=self.transcriber_choice,
+        has_gpu = self.core.check_gpu() > 0
+        keys = (["whisper-turbo"] if has_gpu else []) + ["whisper-base", "whisper-small", TRANSCRIBER_OFF]
+        for key in keys:
+            label = TRANSCRIBER_LABELS[key]
+            if key == "whisper-turbo":
+                label = ("Whisper large-v3 turbo - best, uses your NVIDIA graphics card "
+                         "(downloads 1.6 GB model + 1.3 GB GPU libraries once)")
+            ttk.Radiobutton(self.body, text=label, value=key, variable=self.transcriber_choice,
                             command=self._model_choice_changed).pack(anchor="w")
         ttk.Label(self.body, text="Live listener", font=(T.UI, 9, "bold")).pack(anchor="w", pady=(8, 0))
         self.model_choice = tk.StringVar(value=self.settings.speech_model)
@@ -475,8 +481,11 @@ class SetupWizard(tk.Toplevel):
         ttk.Label(self.body, text="Friends' names and games help Whisper spell them right, e.g. Jax, Minecraft.",
                   foreground=T.DIM).pack(anchor="w")
         found = find_model(model_name_for(self.settings), self.settings.vosk_model_path)
+        import gpu_runtime
+        needs_gpu_libs = (self.settings.transcriber == "whisper-turbo" and self.settings.use_gpu
+                          and self.core.check_gpu() > 0 and not gpu_runtime.runtime_ready())
         whisper_ready = (self.settings.transcriber == TRANSCRIBER_OFF
-                         or find_whisper_model(self.settings.transcriber) is not None)
+                         or find_whisper_model(self.settings.transcriber) is not None) and not needs_gpu_libs
         if found and whisper_ready:
             self._text("The chosen speech models are ready.", foreground=T.GOOD,
                        font=(T.UI, 10, "bold"))
@@ -505,6 +514,10 @@ class SetupWizard(tk.Toplevel):
                 ensure_model(model_name_for(self.settings), self.settings.vosk_model_path, progress)
                 if self.settings.transcriber != TRANSCRIBER_OFF:
                     ensure_whisper_model(self.settings.transcriber, progress)
+                if (self.settings.transcriber == "whisper-turbo" and self.settings.use_gpu
+                        and self.core.check_gpu() > 0):
+                    import gpu_runtime
+                    gpu_runtime.ensure_runtime(progress)
                 result = (True, "Ready.")
             except Exception as exc:
                 result = (False, f"Download failed: {exc}")

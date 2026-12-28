@@ -16,7 +16,8 @@ A setup wizard walks you through the rest on first launch.
 - **Two ways into Discord** (switch any time on the Discord tab):
   - **Chap bot (recommended):** a bot you create joins your voice channel and says the phrase. No driver and no Discord settings to change. It follows you between channels and joins deafened, so it can't hear the call.
   - **My microphone:** the phrase is mixed into your mic so it sounds like you. Needs the free VB-CABLE driver; works in DMs and group calls too.
-- **Accurate hearing, all on your PC:** Vosk follows the call live, then OpenAI's Whisper re-hears each sentence. You can give it names and game words to expect.
+- **Accurate hearing, all on your PC:** Vosk follows the call live, then OpenAI's Whisper re-hears each sentence, with the previous sentence and your list of names and game words as context.
+- **NVIDIA GPU mode:** with a GeForce card, pick *Whisper large-v3 turbo* for the most accurate transcription. The first start downloads the model (1.6 GB) and NVIDIA's GPU libraries (about 1.3 GB, NVIDIA's official packages on PyPI, hash-checked) once.
 - **Busy-call mode:** when people talk over each other, it hears the pile-up in chunks and finds a question anywhere in it.
 - **Controls:** sensitivity slider, cooldown, global hotkeys, a live transcript that explains every decision, your own WAV/MP3 or bundled British voices.
 

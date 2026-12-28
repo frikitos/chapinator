@@ -51,7 +51,8 @@ class Settings:
 
     speech_model: str = "accurate"       # "accurate" (en-us 0.22 lgraph) | "fast" (small)
     asr_enhance: bool = True             # high-pass + automatic gain before recognition
-    transcriber: str = "whisper-base"    # "whisper-base" | "whisper-small" | "off"
+    transcriber: str = "whisper-base"    # "whisper-base" | "whisper-small" | "whisper-turbo" | "off"
+    use_gpu: bool = True                 # run Whisper on an NVIDIA graphics card when GPU support is set up
     word_hints: str = ""                 # names and game words Whisper should expect
     min_confidence: float = 0.45         # ignore lines the recognizer was unsure about
     busy_call_mode: bool = True          # overlapping talk: cut run-on speech, find questions anywhere
@@ -82,7 +83,7 @@ class Settings:
             self.classifier = "builtin"
         if self.speech_model not in ("accurate", "fast"):
             self.speech_model = "accurate"
-        if self.transcriber not in ("whisper-base", "whisper-small", "off"):
+        if self.transcriber not in ("whisper-base", "whisper-small", "whisper-turbo", "off"):
             self.transcriber = "whisper-base"
         self.word_hints = " ".join(self.word_hints.split())[:300]
         self.min_confidence = _clamp(self.min_confidence, 0.0, 0.95)

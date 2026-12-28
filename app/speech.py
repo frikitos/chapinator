@@ -97,6 +97,13 @@ class AudioConditioner:
         return self._gain
 
 
+def _rms(pcm16: bytes) -> float:
+    if not pcm16:
+        return 0.0
+    x = np.frombuffer(pcm16, dtype="<i2").astype(np.float32)
+    return float(np.sqrt(np.mean(x * x))) if x.size else 0.0
+
+
 class SourceRecognizer(threading.Thread):
     def __init__(self, source: str, model, hub: "SpeechHub",
                  on_partial: Callable[[str, str], None],
@@ -187,6 +194,7 @@ class SourceRecognizer(threading.Thread):
         last_audio = time.monotonic()
         last_partial_emit = 0.0
         continuing = False            # the next line carries on from a forced cut
+        loud = 0.0                    # running loudness of the current line (for choosing a cut point)
         while not self._stop_evt.is_set():
             try:
                 raw = self._q.get(timeout=0.1)
@@ -212,7 +220,14 @@ class SourceRecognizer(threading.Thread):
                 continue
             now = time.monotonic()
             limit = self._hub.max_sentence_s
-            forced = (not done and limit > 0 and utter_start is not None and now - utter_start >= limit)
+            forced = False
+            if not done and limit > 0 and utter_start is not None:
+                level = _rms(raw)
+                loud = level if loud == 0.0 else loud * 0.95 + level * 0.05
+                talked = now - utter_start
+                # Past the limit, cut at the next quiet moment (a breath or gap between words) so no
+                # word is chopped in half; give up waiting after 1.5 s.
+                forced = talked >= limit and (level < loud * 0.35 or talked >= limit + 1.5)
             if done or forced:
                 start = utter_start if utter_start is not None else now
                 utter_start = None
@@ -235,6 +250,7 @@ class SourceRecognizer(threading.Thread):
                     utt.cut, utt.continued = forced, continuing
                     self._on_final(utt)
                 continuing = forced
+                loud = 0.0
             else:
                 partial = json.loads(rec.PartialResult()).get("partial", "").strip()
                 if partial:

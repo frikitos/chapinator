@@ -6,7 +6,8 @@ How it fits in:
   * The audio of that finished sentence is then handed to Whisper, a much
     stronger speech-to-text AI, which writes down what was actually said.
     Its text is what the trigger classifier judges.
-Everything runs on this PC's CPU. Nothing is sent anywhere and nothing is saved.
+Everything runs on this PC (its CPU, or an NVIDIA graphics card when GPU support is set up).
+Nothing is sent anywhere and nothing is saved.
 """
 from __future__ import annotations
 
@@ -34,8 +35,11 @@ WHISPER_MODELS = {
     "whisper-base": ("faster-whisper-base.en", "base.en",
                      "Whisper base.en - accurate (recommended)", 145_000_000, 5),
     "whisper-small": ("faster-whisper-small.en", "small.en",
-                      "Whisper small.en - most accurate, needs a fast PC (480 MB download)", 484_000_000, 3),
+                      "Whisper small.en - more accurate, needs a fast PC (480 MB download)", 484_000_000, 3),
+    "whisper-turbo": ("faster-whisper-large-v3-turbo", "large-v3-turbo",
+                      "Whisper large-v3 turbo - best, for NVIDIA graphics cards (1.6 GB download)", 1_620_000_000, 5),
 }
+GPU_MODELS = {"whisper-turbo"}           # too slow for live use on a CPU
 TRANSCRIBER_LABELS = {k: v[2] for k, v in WHISPER_MODELS.items()}
 TRANSCRIBER_LABELS[TRANSCRIBER_OFF] = "Off - live listener only (fastest, least accurate)"
 REQUIRED_FILES = ("model.bin", "config.json", "tokenizer.json")
@@ -73,10 +77,13 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9' ]+", " ", text)).strip()
 
 
-def is_hallucination(text: str, hints: str = "") -> bool:
+def is_hallucination(text: str, hints: str = "", context: str = "") -> bool:
     t = _norm(text)
     if not t or t in HALLUCINATIONS:
         return True
+    c = _norm(context)
+    if c and len(t) > 6 and (t == c or (t in c and len(t) > len(c) * 0.6)):
+        return True                                   # repeated the previous sentence from the prompt
     words = t.split()
     if len(words) >= 6 and len(set(words)) <= len(words) // 3:   # "the the the the..."
         return True
@@ -165,6 +172,8 @@ class WhisperEngine:
         self._key: str | None = None
         self._beam = 5
         self._lock = threading.Lock()
+        self.device = "cpu"                # "cpu" or "cuda"
+        self.compute_type = ""
 
     @property
     def loaded(self) -> bool:
@@ -179,27 +188,74 @@ class WhisperEngine:
         # Leave cores free for the game and Discord.
         return max(2, min(6, (os.cpu_count() or 4) // 2))
 
-    def load(self, key: str, path: Path) -> None:
+    @property
+    def label(self) -> str:
+        return "GPU" if self.device == "cuda" else "CPU"
+
+    @staticmethod
+    def _gpu_compute_type() -> str:
+        import ctranslate2
+        supported = set(ctranslate2.get_supported_compute_types("cuda"))
+        for ct in ("float16", "int8_float16", "int8", "float32"):
+            if ct in supported:
+                return ct
+        return "default"
+
+    def load(self, key: str, path: Path, device: str = "cpu") -> None:
+        """Load a model. device="cuda" runs it on the NVIDIA GPU (the caller activates the CUDA DLLs)."""
         with self._lock:
-            if self._model is not None and self._key == key:
+            if self._model is not None and self._key == key and self.device == device:
                 return
             self._model = None
             from faster_whisper import WhisperModel
             t0 = time.perf_counter()
-            self._model = WhisperModel(str(path), device="cpu", compute_type="int8",
-                                       cpu_threads=self.cpu_threads(), num_workers=1,
-                                       local_files_only=True)
+            if device == "cuda":
+                ct = self._gpu_compute_type()
+                self._model = WhisperModel(str(path), device="cuda", compute_type=ct, num_workers=1,
+                                           local_files_only=True)
+            else:
+                ct = "int8"
+                self._model = WhisperModel(str(path), device="cpu", compute_type=ct,
+                                           cpu_threads=self.cpu_threads(), num_workers=1,
+                                           local_files_only=True)
             self._key = key
             self._beam = WHISPER_MODELS[key][4]
-        self.transcribe(bytes(int(ASR_RATE * 1.0) * 2))  # warm-up so the first real line is quick
-        log.info("Whisper %s ready in %.1f s (%d threads)", key, time.perf_counter() - t0, self.cpu_threads())
+            self.device = device
+            self.compute_type = ct
+        try:
+            self.transcribe(bytes(int(ASR_RATE * 1.0) * 2))  # warm-up; on a GPU this also proves cuDNN works
+        except Exception:
+            self.unload()
+            raise
+        log.info("Whisper %s ready on %s (%s) in %.1f s", key, self.label, ct, time.perf_counter() - t0)
 
     def unload(self) -> None:
         with self._lock:
             self._model = None
             self._key = None
+            self.device = "cpu"
 
-    def transcribe(self, pcm16: bytes, hints: str = "") -> WhisperResult | None:
+    @staticmethod
+    def _level(audio: np.ndarray) -> np.ndarray:
+        """Bring quiet voices up to a healthy level (Whisper does no gain control of its own)."""
+        peak = float(np.percentile(np.abs(audio), 99.7)) if audio.size else 0.0
+        if 0.002 < peak < 0.35:
+            audio = audio * min(8.0, 0.5 / peak)
+        return np.clip(audio, -1.0, 1.0)
+
+    @staticmethod
+    def build_prompt(hints: str, context: str) -> str | None:
+        """Word list plus the previous sentence: helps Whisper spell names and follow the topic."""
+        hints = " ".join(hints.split())[:300]
+        context = " ".join(context.split())[-200:]
+        parts = []
+        if hints:
+            parts.append(f"Names and words that may come up: {hints}.")
+        if context:
+            parts.append(context)
+        return " ".join(parts) or None
+
+    def transcribe(self, pcm16: bytes, hints: str = "", context: str = "") -> WhisperResult | None:
         """Transcribe 16 kHz mono int16 audio. None if no model or too short."""
         with self._lock:
             model = self._model
@@ -209,7 +265,8 @@ class WhisperEngine:
             audio = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
             if audio.size < MIN_SECONDS * ASR_RATE:
                 return None
-            hints = " ".join(hints.split())[:300]
+            audio = self._level(audio)
+            prompt = self.build_prompt(hints, context)
             t0 = time.perf_counter()
             segments, _info = model.transcribe(
                 audio,
@@ -219,7 +276,7 @@ class WhisperEngine:
                 condition_on_previous_text=False,
                 without_timestamps=True,
                 vad_filter=False,                     # Vosk already found the speech
-                initial_prompt=(f"Names and words that may come up: {hints}." if hints else None),
+                initial_prompt=prompt,
                 no_speech_threshold=0.6,
                 log_prob_threshold=-1.0,
             )

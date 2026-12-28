@@ -1,4 +1,4 @@
-I SUPPOSE CHAPINATOR 1.6.0 - SETUP/BUILD LAUNCHER
+I SUPPOSE CHAPINATOR 1.7.0 - SETUP/BUILD LAUNCHER
 =================================================
 
 EASIEST: if you were given Chapinator-Setup.exe (or it is on the GitHub
@@ -68,6 +68,14 @@ WHAT THE LAUNCHER DOES (all automatic, no administrator rights)
   official GitHub release, used, then uninstalled.
 - If anything fails, it stops and writes launcher.log / build.log next to this file. Running
   it again resumes, and downloads already done are reused.
+
+NVIDIA GRAPHICS CARDS
+On the Reactions & hearing tab, pick "Whisper large-v3 turbo" for the most
+accurate transcription. The first time you start listening it downloads the
+model (1.6 GB, Hugging Face) and NVIDIA's GPU libraries (about 1.3 GB, from
+NVIDIA's official packages on PyPI, checked against fixed hashes) into
+%LOCALAPPDATA%\ISupposeChapinator. No admin rights; keep your NVIDIA driver
+up to date. If the card can't run it, Chapinator falls back to the CPU.
 
 BUSY CALLS (people talking over each other)
 Busy-call mode is on by default (Reactions & hearing tab). Long non-stop talk

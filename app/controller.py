@@ -21,7 +21,8 @@ from discord_bot import ChapBot
 from model_manager import Progress, ensure_model, model_name_for
 from response_sound import ResponseSound
 from speech import SpeechHub, Utterance
-from whisper_engine import TRANSCRIBER_OFF, WhisperEngine, ensure_whisper_model, is_hallucination
+import gpu_runtime
+from whisper_engine import GPU_MODELS, TRANSCRIBER_OFF, WhisperEngine, ensure_whisper_model, is_hallucination
 
 log = logging.getLogger("chapinator.core")
 
@@ -68,6 +69,8 @@ class Chapinator:
         self._stop = threading.Event()
         self._last_manual_play = -1e9
         self._tails: dict[str, tuple[str, float]] = {}   # source -> (end of a cut line, when)
+        self._context: dict[str, tuple[str, float]] = {}  # source -> (last line Whisper heard, when)
+        self.gpu_count: int | None = None                 # NVIDIA GPUs found (None = not checked yet)
         self.apply_settings()
         self._decider = threading.Thread(target=self._decision_loop, name="decider", daemon=True)
         self._decider.start()
@@ -214,7 +217,17 @@ class Chapinator:
             self.whisper.unload()
         else:
             try:
-                self.whisper.load(key, ensure_whisper_model(key, progress))
+                path = ensure_whisper_model(key, progress)
+                device = self._whisper_device(key, progress)
+                try:
+                    self.whisper.load(key, path, device)
+                except Exception as exc:
+                    if device != "cuda":
+                        raise
+                    log.exception("Whisper on the GPU failed; falling back to the CPU")
+                    self.emit("error", {"text": f"The graphics card could not run Whisper ({exc}). Using the "
+                                                "CPU instead; update your NVIDIA driver and try again."})
+                    self.whisper.load(key, path, "cpu")
             except Exception as exc:
                 log.exception("Whisper unavailable")
                 self.whisper.unload()
@@ -222,6 +235,21 @@ class Chapinator:
                 self.emit("error", {"text": "Accurate transcription (Whisper) is unavailable, so the quicker "
                                             f"listener's text is used instead. Reason: {self.whisper_problem}"})
         self.speech.keep_audio = self.whisper.loaded
+
+    def check_gpu(self) -> int:
+        if self.gpu_count is None:
+            self.gpu_count = gpu_runtime.cuda_device_count()
+        return self.gpu_count
+
+    def _whisper_device(self, key: str, progress: Progress | None) -> str:
+        """'cuda' when an NVIDIA GPU is there and allowed; downloads the NVIDIA libraries for the turbo model."""
+        if not self.settings.use_gpu or self.check_gpu() <= 0:
+            return "cpu"
+        if not gpu_runtime.runtime_ready():
+            if key not in GPU_MODELS:
+                return "cpu"                       # small models are fine on the CPU; no 1.3 GB download
+            gpu_runtime.ensure_runtime(progress)
+        return "cuda" if gpu_runtime.activate() else "cpu"
 
     def start_listening(self, progress: Progress | None = None) -> None:
         if not self.engine.running:
@@ -302,24 +330,29 @@ class Chapinator:
         audio, utt.audio = utt.audio, None          # the audio is dropped as soon as it is used
         if audio is None or not self.whisper.loaded:
             return True
-        if self.cooldown_remaining() > self.settings.max_reaction_age_s:
-            return True                             # can't react anyway: skip the CPU work
+        slow = self.whisper.device == "cpu" and self.whisper.key in GPU_MODELS
+        if slow and self.cooldown_remaining() > self.settings.max_reaction_age_s:
+            return True                             # big model on a CPU and we can't react anyway: skip it
+        prev = self._context.get(utt.source)
+        context = prev[0] if prev and utt.start - prev[1] < 20.0 else ""
         try:
-            res = self.whisper.transcribe(audio, self.settings.word_hints)
+            res = self.whisper.transcribe(audio, self.settings.word_hints, context)
         except Exception as exc:
             log.warning("Whisper failed on a line: %s", exc)
             return True
         if res is None:
             return True
-        if not res.text or is_hallucination(res.text, self.settings.word_hints):
+        engine = f"Whisper {self.whisper.label} {res.seconds:.1f}s"
+        if not res.text or is_hallucination(res.text, self.settings.word_hints, context):
             utt.quick_text, utt.text = utt.text, res.text
-            utt.engine = f"Whisper {res.seconds:.1f}s"
+            utt.engine = engine
             return False
         utt.quick_text = utt.text
         utt.text = res.text
         utt.confidence = res.confidence
         utt.dropped_words = 0
-        utt.engine = f"Whisper {res.seconds:.1f}s"
+        utt.engine = engine
+        self._context[utt.source] = (res.text, utt.end)
         return True
 
     def _handle(self, utt: Utterance) -> None:
